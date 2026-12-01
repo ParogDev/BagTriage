@@ -33,6 +33,15 @@ local function isUnder(path, root)
 	return path == root or path:sub(1, #root + 1) == root .. L.SEP
 end
 
+function L.underAny(path, roots)
+	for _, root in ipairs(roots or {}) do
+		if isUnder(path, root) then
+			return true
+		end
+	end
+	return false
+end
+
 -- The profession a group path belongs to: Materials`<Profession>, or any group under it. nil otherwise.
 function L.professionOf(path, groups)
 	if type(path) ~= "string" then
@@ -66,6 +75,15 @@ function L.decide(info)
 		return { kind = "unknown", why = "in no TSM group" }
 	end
 	local posts = type(info.postValue) == "number" and info.postValue >= 1
+	if L.underAny(path, groups.stay) then
+		return { kind = "keep", why = "stays with whoever bought it" }
+	end
+	if L.underAny(path, groups.toBank) then
+		if info.role == "bank" then
+			return posts and { kind = "post", why = "post price set" } or { kind = "sell", why = "no post price" }
+		end
+		return { kind = "mail", to = L.BANK, why = "goes to the bank" }
+	end
 	local prof = L.professionOf(path, groups)
 	if prof then
 		-- a dedicated crafter, when one is set, overrides the role table for its profession

@@ -81,6 +81,35 @@ describe("decide", function()
 	end)
 end)
 
+describe("decide for the batch 15 exceptions", function()
+	it("keeps vendor-bought materials where they are", function()
+		for _, role in ipairs({ "bank", "character" }) do
+			assert.equal("keep", decide({ path = "Materials`Vendor-bought", role = role, postValue = 100 }).kind)
+		end
+	end)
+
+	it("mails the exceptions under Leatherworking to the bank, even from a leatherworker", function()
+		for _, p in ipairs({ "Materials`Leatherworking`Outgrown tiers", "Materials`Leatherworking`Pristine Scale" }) do
+			local a = decide({ path = p, role = "character", has = { Leatherworking = true }, postValue = 0 })
+			assert.equal("mail", a.kind)
+			assert.equal("Bank", a.to)
+			assert.equal("post", decide({ path = p, role = "bank", postValue = 10 }).kind)
+			assert.equal("sell", decide({ path = p, role = "bank", postValue = 0 }).kind)
+		end
+	end)
+
+	it("mails Cooking materials to the bank even from a cook", function()
+		local a = decide({ path = "Materials`Cooking", role = "character", has = { Cooking = true } })
+		assert.equal("mail", a.kind)
+		assert.equal("Bank", a.to)
+	end)
+
+	it("still banks the rest of Leatherworking for a leatherworker", function()
+		local a = decide({ path = "Materials`Leatherworking", role = "character", has = { Leatherworking = true } })
+		assert.equal("bank", a.kind)
+	end)
+end)
+
 describe("decide with a crafter", function()
 	local crafters = { Tailoring = "Stitch" }
 	local function crafter(prof)

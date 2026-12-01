@@ -23,6 +23,15 @@ ns.Groups = {
 		"Skinning",
 		"Tailoring",
 	},
+	-- stay with whoever holds them: no mail, no post (thread and dyes bought from vendors)
+	stay = { "Materials`Vendor-bought" },
+	-- go to the Bank from every character whatever the price; on the Bank they post or sell by the post
+	-- price. Exceptions under a profession group, and professions no character holds.
+	toBank = {
+		"Materials`Leatherworking`Outgrown tiers",
+		"Materials`Leatherworking`Pristine Scale",
+		"Materials`Cooking",
+	},
 	-- the TSM custom price source that decides Post (value >= 1 copper) against Sell
 	postSource = "post",
 }

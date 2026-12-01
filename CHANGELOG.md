@@ -3,6 +3,7 @@
 ## 0.1.1
 
 - Optional crafter per profession (`/bagtriage crafter <profession> <name|none>`): the crafter banks that profession's materials, every other character mails them to the crafter.
+- Group exceptions from the TSM plan: `Materials`Vendor-bought` stays where it is; `Outgrown tiers`, `Pristine Scale` and `Materials`Cooking` go to the Bank from every character.
 
 ## 0.1.0
 
