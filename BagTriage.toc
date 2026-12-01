@@ -1,0 +1,15 @@
+## Interface: 16001
+## Title: BagTriage
+## Notes: Shows on every Baganator bag and bank item what TSM does with it on this character (Keep, Bank, Mail, Post, Sell). Alt+Right-click an item to flag a wrong TSM group.
+## Author: ParogDev
+## Version: @project-version@
+## SavedVariables: BagTriageDB
+## OptionalDeps: Baganator, TradeSkillMaster
+## X-Game: forever
+## X-Website: https://github.com/ParogDev/BagTriage
+## X-License: MIT
+## IconTexture: Interface\Icons\INV_Misc_Bag_10
+
+Groups.lua
+Logic.lua
+Core.lua

@@ -1,0 +1,32 @@
+# BagTriage
+
+A WoW: Forever addon for [Baganator](https://github.com/plusmouse/Baganator) and TradeSkillMaster. Each bag and bank item gets a corner badge that says what TSM does with it on the character you are playing:
+
+| Badge | Meaning |
+|---|---|
+| K | Keep: the item is in `Keep (never post)` |
+| B | Bank: a material for a profession this character has |
+| M | Mail: to the character with the profession, or to the Bank character |
+| P | Post: the Bank character posts it |
+| S | Sell to a vendor (grey, or no `post` price) |
+| ? | In no TSM group |
+
+The tooltip says the same in words, with the group path.
+
+If TSM has an item in the wrong group, Alt+Right-click it in the bags and choose **TSM: wrong category...**, then the group it belongs in. The item gets a red `!` and the flag is saved in `BagTriageDB.flags`. Once TSM has the item in that group, the flag clears itself. BagTriage never changes TSM.
+
+## Roles
+
+- `/bagtriage bank`: this character posts. It has no professions.
+- `/bagtriage character`: this character uses items and may have professions. This is the default.
+- `/bagtriage flags` lists the flags. `/bagtriage` alone shows the role, the professions and the status.
+
+The group names BagTriage acts on are in `Groups.lua`.
+
+## Requirements
+
+Baganator and TradeSkillMaster. Without TSM the badges stay hidden. If you don't see them, check Baganator's Customise > Icons: the widgets are called "BagTriage: TSM action" and "BagTriage: flagged".
+
+## Licence
+
+MIT.

@@ -1,0 +1,194 @@
+-- Pure decisions, no client calls: what TSM does with an item on this character, and the flag bookkeeping.
+-- Core.lua feeds it what the client and TSM say; tests/logic_spec.lua feeds it tables.
+local _, ns = ...
+
+local L = {}
+ns.Logic = L
+
+L.SEP = "`"
+L.BANK = "Bank"
+
+-- kind -> badge letter, colour, words
+L.KINDS = {
+	keep = { badge = "K", color = { 0.55, 0.85, 1.00 }, words = "Keep" },
+	bank = { badge = "B", color = { 0.95, 0.85, 0.35 }, words = "Bank" },
+	mail = { badge = "M", color = { 0.85, 0.55, 1.00 }, words = "Mail" },
+	post = { badge = "P", color = { 0.35, 0.95, 0.45 }, words = "Post" },
+	sell = { badge = "S", color = { 0.75, 0.75, 0.75 }, words = "Sell" },
+	unknown = { badge = "?", color = { 1.00, 0.45, 0.30 }, words = "No TSM group" },
+}
+
+function L.split(path)
+	local out = {}
+	if type(path) ~= "string" then
+		return out
+	end
+	for seg in (path .. L.SEP):gmatch("(.-)" .. L.SEP) do
+		out[#out + 1] = seg
+	end
+	return out
+end
+
+local function isUnder(path, root)
+	return path == root or path:sub(1, #root + 1) == root .. L.SEP
+end
+
+-- The profession a group path belongs to: Materials`<Profession>, or any group under it. nil otherwise.
+function L.professionOf(path, groups)
+	if type(path) ~= "string" then
+		return nil
+	end
+	local seg = L.split(path)
+	if seg[1] ~= groups.materials or not seg[2] then
+		return nil
+	end
+	for _, name in ipairs(groups.professions) do
+		if name == seg[2] then
+			return name
+		end
+	end
+	return nil
+end
+
+-- info: path (TSM group path or nil), quality (0 = grey), role ("bank" | "character"), has (set of this
+-- character's professions), postValue (copper or nil), holder(profession) -> name or nil, groups.
+-- Returns { kind, to, profession, why }; `to` is set for mail.
+function L.decide(info)
+	local groups = info.groups
+	local path = info.path
+	if path and isUnder(path, groups.keep) then
+		return { kind = "keep", why = "in " .. groups.keep }
+	end
+	if info.quality == 0 then
+		return { kind = "sell", why = "grey quality" }
+	end
+	if not path then
+		return { kind = "unknown", why = "in no TSM group" }
+	end
+	local posts = type(info.postValue) == "number" and info.postValue >= 1
+	local prof = L.professionOf(path, groups)
+	if prof then
+		if info.role == "bank" then
+			return { kind = "post", profession = prof, why = prof .. " material, the bank posts it" }
+		end
+		if info.has and info.has[prof] then
+			return { kind = "bank", profession = prof, why = "you have " .. prof }
+		end
+		local who = info.holder and info.holder(prof)
+		return {
+			kind = "mail",
+			to = who or L.BANK,
+			profession = prof,
+			why = who and (who .. " has " .. prof) or ("no character with " .. prof .. " known: to the bank"),
+		}
+	end
+	if info.role == "bank" then
+		if posts then
+			return { kind = "post", why = "post price set" }
+		end
+		return { kind = "sell", why = "no post price" }
+	end
+	if posts then
+		return { kind = "mail", to = L.BANK, why = "post price set: the bank posts it" }
+	end
+	return { kind = "sell", why = "no post price" }
+end
+
+function L.describe(action)
+	local k = L.KINDS[action.kind]
+	if action.kind == "mail" then
+		return k.words .. " -> " .. tostring(action.to)
+	end
+	return k.words
+end
+
+-- ---------------------------------------------------------------------------------------------------------
+-- Flags: BagTriageDB.flags["i:<itemID>"] = { want, from, role, at }. tools/tsm/flags.py in the scaffolding
+-- reads this shape; keep it exactly.
+-- ---------------------------------------------------------------------------------------------------------
+function L.flagKey(itemID)
+	return "i:" .. tostring(itemID)
+end
+
+-- from: the group path now, "" when the item is in no group.
+function L.setFlag(flags, itemID, want, from, role, now)
+	local key = L.flagKey(itemID)
+	flags[key] = { want = want, from = from or "", role = role, at = now }
+	return flags[key]
+end
+
+function L.clearFlag(flags, itemID)
+	local key = L.flagKey(itemID)
+	local had = flags[key] ~= nil
+	flags[key] = nil
+	return had
+end
+
+-- Drops the flag once TSM has the item where the flag wanted it. Returns the flag still standing, or nil,
+-- and whether it was cleared now.
+function L.reconcile(flags, itemID, path)
+	local key = L.flagKey(itemID)
+	local f = flags[key]
+	if not f then
+		return nil, false
+	end
+	if path ~= nil and f.want == path then
+		flags[key] = nil
+		return nil, true
+	end
+	return f, false
+end
+
+function L.count(t)
+	local n = 0
+	for _ in pairs(t or {}) do
+		n = n + 1
+	end
+	return n
+end
+
+-- Who has a profession: another character of this account whose role is "character". Sorted by key, so
+-- the answer is stable. self is skipped (this character would have the profession itself).
+function L.holder(characters, self, prof)
+	local keys = {}
+	for key in pairs(characters or {}) do
+		keys[#keys + 1] = key
+	end
+	table.sort(keys)
+	for _, key in ipairs(keys) do
+		local c = characters[key]
+		if key ~= self and c.role ~= "bank" and type(c.professions) == "table" then
+			for _, p in ipairs(c.professions) do
+				if p == prof then
+					return (key:match("^([^%-]+)")) or key
+				end
+			end
+		end
+	end
+	return nil
+end
+
+-- The menu's tree from a flat list of TSM paths: { name, path, children = {} } nodes, sorted by name.
+function L.tree(paths)
+	local root = { children = {}, byName = {} }
+	local sorted = {}
+	for _, p in ipairs(paths) do
+		sorted[#sorted + 1] = p
+	end
+	table.sort(sorted)
+	for _, p in ipairs(sorted) do
+		local node = root
+		local acc
+		for _, seg in ipairs(L.split(p)) do
+			acc = acc and (acc .. L.SEP .. seg) or seg
+			local child = node.byName[seg]
+			if not child then
+				child = { name = seg, path = acc, children = {}, byName = {} }
+				node.byName[seg] = child
+				node.children[#node.children + 1] = child
+			end
+			node = child
+		end
+	end
+	return root
+end

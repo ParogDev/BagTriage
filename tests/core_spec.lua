@@ -1,0 +1,133 @@
+-- The addon loaded against the mock: badges through the Baganator widget, the menu flagging an item,
+-- the flag clearing itself, role and selftest.
+local mock = require("tests.wow_mock")
+
+local function details(id, quality)
+	return { itemID = id, itemLink = "i:" .. id .. ":link", quality = quality or 1 }
+end
+
+describe("BagTriage", function()
+	local M, ns
+
+	before_each(function()
+		M = mock.install()
+		M.groups["i:2318"] = "Materials`Leatherworking"
+		M.groups["i:4306"] = "Materials`Tailoring"
+		M.groups["i:9999"] = "BoE gear"
+		M.prices["i:9999"] = 5000
+		ns = M.loadAddon(".", nil)
+	end)
+
+	local function badge(id, quality)
+		local w = M.widgets.bagtriage
+		local text = M.widget()
+		local shown = w.onUpdate(text, details(id, quality))
+		return shown and text:GetText() or nil
+	end
+
+	it("registers both corner widgets with default corners", function()
+		assert.equal("top_left", M.widgets.bagtriage.pos.corner)
+		assert.equal("top_right", M.widgets.bagtriage_flag.pos.corner)
+		assert.is_true(ns.widgetsRegistered)
+	end)
+
+	it("reads professions and defaults to the character role", function()
+		assert.equal("character", ns.role())
+		assert.same({ "Leatherworking", "Skinning" }, ns.me().professions)
+	end)
+
+	it("badges by role", function()
+		assert.equal("B", badge(2318))
+		assert.equal("M", badge(4306))
+		assert.equal("M", badge(9999))
+		assert.equal("?", badge(1234))
+		assert.equal("S", badge(1234, 0))
+		SlashCmdList.BAGTRIAGE("bank")
+		assert.equal("bank", ns.role())
+		assert.equal("P", badge(2318))
+		assert.equal("P", badge(9999))
+	end)
+
+	it("hides the badge without TSM and says so", function()
+		_G.TSM_API = nil
+		assert.is_nil(badge(2318))
+		assert.equal("TSM_API absent: badges hidden", ns.status())
+	end)
+
+	it("hooks the item button once and opens the menu on Alt+Right-click only", function()
+		local button = M.widget()
+		M.widgets.bagtriage.onInit(button)
+		M.widgets.bagtriage.onInit(button)
+		assert.equal(1, ns.counters.hooked)
+		button.BGR = details(2318)
+		button._hookOnClick(button, "RightButton")
+		assert.equal(0, #M.menus)
+		M.alt = true
+		button._hookOnClick(button, "LeftButton")
+		assert.equal(0, #M.menus)
+		button._hookOnClick(button, "RightButton")
+		assert.equal(1, #M.menus)
+	end)
+
+	it("waits out combat before hooking", function()
+		M.combat = true
+		local button = M.widget()
+		M.widgets.bagtriage.onInit(button)
+		assert.is_nil(rawget(button, "_hookOnClick"))
+		M.combat = false
+		M.fire("PLAYER_REGEN_ENABLED")
+		assert.is_not_nil(rawget(button, "_hookOnClick"))
+	end)
+
+	it("flags from the menu, shows the mark, and clears once TSM agrees", function()
+		local root = M.menuDesc()
+		ns.buildMenu(root, details(9999))
+		local wrong
+		for _, item in ipairs(root.items) do
+			if item.text == "TSM: wrong category..." then
+				wrong = item
+			end
+		end
+		assert.is_not_nil(wrong)
+		-- Materials has children: its submenu, then "This group", then Leatherworking
+		local mats
+		for _, item in ipairs(wrong.items) do
+			if item.text == "Materials" then
+				mats = item
+			end
+		end
+		local lw
+		for _, item in ipairs(mats.items) do
+			if item.text == "Leatherworking" then
+				lw = item
+			end
+		end
+		lw.fn()
+		local f = BagTriageDB.flags["i:9999"]
+		assert.same({ want = "Materials`Leatherworking", from = "BoE gear", role = "character", at = 1700000000 }, f)
+		local mark = M.widget()
+		assert.is_true(M.widgets.bagtriage_flag.onUpdate(mark, details(9999)))
+		assert.equal("!", mark:GetText())
+
+		-- the user moves it in TSM; the next look clears the flag
+		M.groups["i:9999"] = "Materials`Leatherworking"
+		M.tsmCallback()
+		assert.is_false(M.widgets.bagtriage_flag.onUpdate(M.widget(), details(9999)))
+		assert.is_nil(BagTriageDB.flags["i:9999"])
+		assert.equal(1, ns.counters.flagsCleared)
+	end)
+
+	it("writes the selftest", function()
+		badge(2318)
+		BagTriageDB.flags["i:1"] = { want = "A", from = "", role = "bank", at = 1 }
+		local st = ns.selftest.snapshot("test")
+		assert.equal("0.1.0", st.version)
+		assert.is_true(st.tsm.found)
+		assert.is_true(st.baganator.found)
+		assert.is_true(st.baganator.badgeActive)
+		assert.equal("character", st.role)
+		assert.equal(1, st.badges)
+		assert.equal(1, st.flags)
+		assert.equal("ok", st.status)
+	end)
+end)

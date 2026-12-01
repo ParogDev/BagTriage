@@ -1,0 +1,150 @@
+-- The action table and the flag bookkeeping, without a client.
+local ns = {}
+assert(loadfile("Groups.lua"))("BagTriage", ns)
+assert(loadfile("Logic.lua"))("BagTriage", ns)
+local L, G = ns.Logic, ns.Groups
+
+local function decide(t)
+	t.groups = G
+	t.quality = t.quality or 1
+	return L.decide(t)
+end
+
+local function holderIs(name)
+	return function()
+		return name
+	end
+end
+
+describe("decide", function()
+	it("keeps the Keep group on every role, grey or not", function()
+		for _, role in ipairs({ "bank", "character" }) do
+			assert.equal("keep", decide({ path = "Keep (never post)", role = role }).kind)
+			assert.equal("keep", decide({ path = "Keep (never post)`Sub", role = role, quality = 0 }).kind)
+		end
+	end)
+
+	it("sells grey items, grouped or not", function()
+		assert.equal("sell", decide({ path = nil, role = "character", quality = 0 }).kind)
+		assert.equal("sell", decide({ path = "Materials`Leatherworking", role = "bank", quality = 0 }).kind)
+	end)
+
+	it("marks an item in no group as unknown", function()
+		local a = decide({ path = nil, role = "character" })
+		assert.equal("unknown", a.kind)
+		assert.equal("?", L.KINDS[a.kind].badge)
+	end)
+
+	it("posts profession materials on the bank", function()
+		local a = decide({ path = "Materials`Leatherworking", role = "bank", postValue = 0 })
+		assert.equal("post", a.kind)
+		assert.equal("Leatherworking", a.profession)
+	end)
+
+	it("banks profession materials on a character with the profession", function()
+		local a = decide({ path = "Materials`Leatherworking", role = "character", has = { Leatherworking = true } })
+		assert.equal("bank", a.kind)
+	end)
+
+	it("counts subgroups of a profession group as that profession", function()
+		local a =
+			decide({ path = "Materials`Leatherworking`Hides", role = "character", has = { Leatherworking = true } })
+		assert.equal("bank", a.kind)
+	end)
+
+	it("mails profession materials to the holder, else to the bank", function()
+		local a = decide({ path = "Materials`Tailoring", role = "character", has = {}, holder = holderIs("Alt") })
+		assert.equal("mail", a.kind)
+		assert.equal("Alt", a.to)
+		assert.equal("Mail -> Alt", L.describe(a))
+		local b = decide({ path = "Materials`Tailoring", role = "character", has = {}, holder = holderIs(nil) })
+		assert.equal("mail", b.kind)
+		assert.equal("Bank", b.to)
+	end)
+
+	it("treats a Materials subgroup that is no profession as any other group", function()
+		assert.equal("sell", decide({ path = "Materials`Cloth", role = "bank" }).kind)
+		assert.equal("post", decide({ path = "Materials`Cloth", role = "bank", postValue = 5 }).kind)
+	end)
+
+	it("posts or sells other groups on the bank by the post price", function()
+		assert.equal("post", decide({ path = "BoE gear", role = "bank", postValue = 1 }).kind)
+		assert.equal("sell", decide({ path = "BoE gear", role = "bank", postValue = 0 }).kind)
+		assert.equal("sell", decide({ path = "BoE gear", role = "bank", postValue = nil }).kind)
+	end)
+
+	it("mails other groups with a post price to the bank from a character, sells the rest", function()
+		local a = decide({ path = "BoE gear", role = "character", postValue = 120 })
+		assert.equal("mail", a.kind)
+		assert.equal("Bank", a.to)
+		assert.equal("sell", decide({ path = "BoE gear", role = "character", postValue = 0.5 }).kind)
+	end)
+end)
+
+describe("professionOf", function()
+	it("needs Materials and a listed profession", function()
+		assert.equal("Mining", L.professionOf("Materials`Mining", G))
+		assert.is_nil(L.professionOf("Materials", G))
+		assert.is_nil(L.professionOf("Crafted`Mining", G))
+		assert.is_nil(L.professionOf("Materials`Other mats", G))
+		assert.is_nil(L.professionOf(nil, G))
+	end)
+end)
+
+describe("flags", function()
+	it("stores the exact shape flags.py reads", function()
+		local flags = {}
+		L.setFlag(flags, 2318, "Materials`Leatherworking", "BoE gear", "character", 123)
+		assert.same(
+			{ want = "Materials`Leatherworking", from = "BoE gear", role = "character", at = 123 },
+			flags["i:2318"]
+		)
+		L.setFlag(flags, 5, "Materials", nil, "bank", 1)
+		assert.equal("", flags["i:5"].from)
+	end)
+
+	it("clears a flag once the item's group is the wanted one", function()
+		local flags = {}
+		L.setFlag(flags, 2318, "Materials`Leatherworking", "BoE gear", "character", 1)
+		local f, cleared = L.reconcile(flags, 2318, "BoE gear")
+		assert.is_not_nil(f)
+		assert.is_false(cleared)
+		f, cleared = L.reconcile(flags, 2318, nil)
+		assert.is_not_nil(f)
+		assert.is_false(cleared)
+		f, cleared = L.reconcile(flags, 2318, "Materials`Leatherworking")
+		assert.is_nil(f)
+		assert.is_true(cleared)
+		assert.is_nil(flags["i:2318"])
+	end)
+
+	it("clears by hand", function()
+		local flags = {}
+		L.setFlag(flags, 1, "A", "", "bank", 1)
+		assert.is_true(L.clearFlag(flags, 1))
+		assert.is_false(L.clearFlag(flags, 1))
+	end)
+end)
+
+describe("holder", function()
+	it("finds another character with the profession, never a bank or self", function()
+		local chars = {
+			["Bankie-Realm"] = { role = "bank", professions = { "Tailoring" } },
+			["Me-Realm"] = { role = "character", professions = { "Tailoring" } },
+			["Tailor-Realm"] = { role = "character", professions = { "Tailoring", "Enchanting" } },
+		}
+		assert.equal("Tailor", L.holder(chars, "Me-Realm", "Tailoring"))
+		assert.is_nil(L.holder(chars, "Me-Realm", "Mining"))
+	end)
+end)
+
+describe("tree", function()
+	it("nests paths by segment, sorted", function()
+		local root = L.tree({ "Materials`Mining", "BoE gear", "Materials", "Materials`Leatherworking" })
+		assert.equal("BoE gear", root.children[1].name)
+		local mats = root.children[2]
+		assert.equal("Materials", mats.path)
+		assert.equal("Materials`Leatherworking", mats.children[1].path)
+		assert.equal("Materials`Mining", mats.children[2].path)
+	end)
+end)

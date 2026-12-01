@@ -1,0 +1,560 @@
+-- Addon entry: SavedVariables, the selftest contract, what TSM and the client say about an item, the
+-- Baganator corner badges, the Alt+Right-click menu, the tooltip line and /bagtriage.
+local ADDON, ns = ...
+
+BagTriage = ns
+
+local L, G = ns.Logic, ns.Groups
+
+ns.VERSION = "0.1.0"
+local CACHE_SECONDS = 15
+local BADGE_WIDGET, FLAG_WIDGET = "bagtriage", "bagtriage_flag"
+local FLAG_COLOR = { 1.00, 0.20, 0.20 }
+
+local function isSecret(v)
+	return issecretvalue ~= nil and issecretvalue(v)
+end
+
+local function print(line)
+	DEFAULT_CHAT_FRAME:AddMessage(line)
+end
+
+local selftest = {}
+ns.selftest = selftest
+ns.counters = { flagsCleared = 0, flagsSet = 0, menus = 0, hooked = 0, tsmErrors = 0 }
+ns.seen = {} -- itemID -> kind, for the badge count
+ns.recent = {} -- the last decisions, for the selftest
+
+local function version()
+	local ok, v = pcall(C_AddOns.GetAddOnMetadata, ADDON, "Version")
+	if not ok or type(v) ~= "string" or v:find("@", 1, true) then
+		return ns.VERSION
+	end
+	return v
+end
+
+local function guard(where, fn, ...)
+	local ok, err = pcall(fn, ...)
+	if not ok then
+		selftest.lastError = { where = where, error = tostring(err), at = date("%Y-%m-%d %H:%M:%S") }
+	end
+	return ok
+end
+
+function ns.initDB(saved)
+	local db = type(saved) == "table" and saved or {}
+	db.flags = type(db.flags) == "table" and db.flags or {}
+	db.characters = type(db.characters) == "table" and db.characters or {}
+	db.selftest = db.selftest or {}
+	ns.db = db
+	BagTriageDB = db
+	return db
+end
+
+-- ---------------------------------------------------------------------------------------------------------
+-- This character: role and professions
+-- ---------------------------------------------------------------------------------------------------------
+function ns.charKey()
+	local name = UnitName("player")
+	local realm = GetNormalizedRealmName and GetNormalizedRealmName()
+	return tostring(name) .. "-" .. tostring(realm or "?")
+end
+
+function ns.me()
+	local key = ns.charKey()
+	local c = ns.db.characters[key]
+	if type(c) ~= "table" then
+		c = { role = "character", professions = {} }
+		ns.db.characters[key] = c
+	end
+	if c.role ~= "bank" then
+		c.role = "character"
+	end
+	return c, key
+end
+
+function ns.role()
+	return (ns.me()).role
+end
+
+function ns.readProfessions()
+	local me = ns.me()
+	local list, has = {}, {}
+	local idx = { GetProfessions() }
+	for i = 1, 5 do
+		local index = idx[i]
+		if index then
+			local name = GetProfessionInfo(index)
+			if type(name) == "string" and not has[name] then
+				has[name] = true
+				list[#list + 1] = name
+			end
+		end
+	end
+	table.sort(list)
+	me.professions = list
+	me.seen = time()
+	ns.has = has
+	return list
+end
+
+-- ---------------------------------------------------------------------------------------------------------
+-- TSM, through its public API only (TSM_API). Every call is pcall'd: TSM raises on a bad argument.
+-- ---------------------------------------------------------------------------------------------------------
+function ns.tsmReady()
+	return type(TSM_API) == "table"
+		and type(TSM_API.GetGroupPathByItem) == "function"
+		and type(TSM_API.GetCustomPriceValue) == "function"
+end
+
+local function tsmCall(fn, ...)
+	local ok, a, b = pcall(fn, ...)
+	if not ok then
+		ns.counters.tsmErrors = ns.counters.tsmErrors + 1
+		ns.tsmError = tostring(a)
+		return nil
+	end
+	return a, b
+end
+
+function ns.itemString(itemID, itemLink)
+	if type(itemLink) == "string" and not isSecret(itemLink) and TSM_API.ToItemString then
+		local s = tsmCall(TSM_API.ToItemString, itemLink)
+		if type(s) == "string" then
+			return s
+		end
+	end
+	return "i:" .. tostring(itemID)
+end
+
+local cache = {}
+
+-- path (or nil) and post value (or nil) for an item, cached for a few seconds: Baganator asks for every
+-- button on every refresh.
+function ns.lookup(itemID, itemLink)
+	local now = GetTime()
+	local c = cache[itemID]
+	if c and now - c.t < CACHE_SECONDS then
+		return c.path, c.post
+	end
+	local s = ns.itemString(itemID, itemLink)
+	local base = "i:" .. tostring(itemID)
+	local path = tsmCall(TSM_API.GetGroupPathByItem, s)
+	if path == nil and s ~= base then
+		path = tsmCall(TSM_API.GetGroupPathByItem, base)
+	end
+	local post, err = tsmCall(TSM_API.GetCustomPriceValue, G.postSource, s)
+	if type(post) ~= "number" then
+		post = nil
+		if err then
+			ns.postError = tostring(err)
+		end
+	end
+	cache[itemID] = { t = now, path = path, post = post }
+	return path, post
+end
+
+local function holder(prof)
+	local _, key = ns.me()
+	return L.holder(ns.db.characters, key, prof)
+end
+
+-- What TSM does with the item on this character. Returns action, path, flag; nil when TSM is absent.
+function ns.evaluate(itemID, itemLink, quality)
+	if not ns.tsmReady() or type(itemID) ~= "number" then
+		return nil
+	end
+	local path, post = ns.lookup(itemID, itemLink)
+	local action = L.decide({
+		path = path,
+		quality = quality,
+		role = ns.role(),
+		has = ns.has or {},
+		postValue = post,
+		holder = holder,
+		groups = G,
+	})
+	local flag, cleared = L.reconcile(ns.db.flags, itemID, path)
+	if cleared then
+		ns.counters.flagsCleared = ns.counters.flagsCleared + 1
+	end
+	if ns.seen[itemID] ~= action.kind then
+		ns.seen[itemID] = action.kind
+		table.insert(ns.recent, 1, { id = itemID, path = path or "", action = L.describe(action) })
+		ns.recent[11] = nil
+	end
+	return action, path, flag
+end
+
+function ns.refresh()
+	cache = {}
+	if Baganator and Baganator.API and Baganator.API.RequestItemButtonsRefresh then
+		local reason = Baganator.Constants and Baganator.Constants.RefreshReason
+		pcall(Baganator.API.RequestItemButtonsRefresh, reason and { reason.ItemWidgets } or nil)
+	end
+end
+
+-- ---------------------------------------------------------------------------------------------------------
+-- The menu: Alt+Right-click on a Baganator item. Alt+Right is free: right-click alone uses the item, and no
+-- default modified click is bound to Alt+Right (Baganator's own Alt-click only highlights similar items).
+-- ---------------------------------------------------------------------------------------------------------
+local function itemName(bgr)
+	if type(bgr.itemLink) == "string" and not isSecret(bgr.itemLink) then
+		return bgr.itemLink
+	end
+	return "item " .. tostring(bgr.itemID)
+end
+
+function ns.flag(itemID, want, current, label)
+	L.setFlag(ns.db.flags, itemID, want, current, ns.role(), time())
+	ns.counters.flagsSet = ns.counters.flagsSet + 1
+	print(("BagTriage: flagged %s: TSM should have it in %s"):format(label, want))
+	ns.refresh()
+end
+
+local function addTree(desc, node, bgr, current)
+	for _, child in ipairs(node.children) do
+		local label = child.name .. (child.path == current and " (now)" or "")
+		local function pick()
+			if child.path == current then
+				print("BagTriage: TSM already has it in " .. current)
+				return
+			end
+			ns.flag(bgr.itemID, child.path, current, itemName(bgr))
+		end
+		if #child.children > 0 then
+			local sub = desc:CreateButton(label)
+			sub:CreateButton("This group: " .. child.name, pick)
+			addTree(sub, child, bgr, current)
+		else
+			desc:CreateButton(label, pick)
+		end
+	end
+end
+
+function ns.buildMenu(root, bgr)
+	local action, path, flag = ns.evaluate(bgr.itemID, bgr.itemLink, bgr.quality)
+	root:CreateTitle("BagTriage")
+	if not action then
+		root:CreateTitle("TSM not loaded: nothing to show")
+		return
+	end
+	root:CreateTitle(("%s (%s)"):format(L.describe(action), action.why))
+	root:CreateTitle("Group: " .. (path or "none"))
+	if flag then
+		root:CreateTitle("Flagged: should be in " .. tostring(flag.want))
+	end
+	local sub = root:CreateButton("TSM: wrong category...")
+	local paths = {}
+	tsmCall(TSM_API.GetGroupPaths, paths)
+	if #paths == 0 then
+		sub:CreateTitle("TSM lists no groups")
+	else
+		addTree(sub, L.tree(paths), bgr, path)
+	end
+	if flag then
+		root:CreateButton("Clear the flag", function()
+			L.clearFlag(ns.db.flags, bgr.itemID)
+			ns.refresh()
+		end)
+	end
+end
+
+function ns.openMenu(button)
+	local bgr = button.BGR
+	if type(bgr) ~= "table" or type(bgr.itemID) ~= "number" then
+		return
+	end
+	ns.counters.menus = ns.counters.menus + 1
+	MenuUtil.CreateContextMenu(button, function(_, root)
+		guard("buildMenu", ns.buildMenu, root, bgr)
+	end)
+end
+
+local hooked = setmetatable({}, { __mode = "k" })
+local hookQueue = {}
+
+local function onItemClick(button, mouseButton)
+	if mouseButton == "RightButton" and IsAltKeyDown() and not IsShiftKeyDown() and not IsControlKeyDown() then
+		guard("openMenu", ns.openMenu, button)
+	end
+end
+
+-- A post-hook: the button's own (secure) click runs first and untouched. Hooks wait out combat.
+function ns.hook(button)
+	if hooked[button] then
+		return
+	end
+	if InCombatLockdown() then
+		hookQueue[#hookQueue + 1] = button
+		return
+	end
+	hooked[button] = true
+	button:HookScript("OnClick", onItemClick)
+	ns.counters.hooked = ns.counters.hooked + 1
+end
+
+function ns.flushHooks()
+	local q = hookQueue
+	hookQueue = {}
+	for _, b in ipairs(q) do
+		ns.hook(b)
+	end
+end
+
+-- ---------------------------------------------------------------------------------------------------------
+-- Baganator corner widgets: the badge (top left) and the red flag mark (top right)
+-- ---------------------------------------------------------------------------------------------------------
+local function badgeInit(itemButton)
+	local text = itemButton:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
+	text.sizeFont = true
+	guard("hook", ns.hook, itemButton)
+	return text
+end
+
+local function badgeUpdate(text, details)
+	local action = ns.evaluate(details.itemID, details.itemLink, details.quality)
+	if not action then
+		return false
+	end
+	local k = L.KINDS[action.kind]
+	text:SetText(k.badge)
+	text:SetTextColor(k.color[1], k.color[2], k.color[3])
+	return true
+end
+
+local function flagInit(itemButton)
+	local text = itemButton:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
+	text.sizeFont = true
+	text:SetText("!")
+	text:SetTextColor(FLAG_COLOR[1], FLAG_COLOR[2], FLAG_COLOR[3])
+	return text
+end
+
+local function flagUpdate(text, details)
+	local _, _, flag = ns.evaluate(details.itemID, details.itemLink, details.quality)
+	if not flag then
+		return false
+	end
+	text:SetText("!")
+	text:SetTextColor(FLAG_COLOR[1], FLAG_COLOR[2], FLAG_COLOR[3])
+	return true
+end
+
+function ns.registerWidgets()
+	if not (Baganator and Baganator.API and Baganator.API.RegisterCornerWidget) then
+		ns.baganatorError = "Baganator.API.RegisterCornerWidget absent"
+		return false
+	end
+	local ok1 = guard(
+		"registerBadge",
+		Baganator.API.RegisterCornerWidget,
+		"BagTriage: TSM action",
+		BADGE_WIDGET,
+		function(t, d)
+			local ok, shown = pcall(badgeUpdate, t, d)
+			return ok and shown or false
+		end,
+		badgeInit,
+		{ corner = "top_left", priority = 1 }
+	)
+	local ok2 = guard(
+		"registerFlag",
+		Baganator.API.RegisterCornerWidget,
+		"BagTriage: flagged",
+		FLAG_WIDGET,
+		function(t, d)
+			local ok, shown = pcall(flagUpdate, t, d)
+			return ok and shown or false
+		end,
+		flagInit,
+		{ corner = "top_right", priority = 1 }
+	)
+	ns.widgetsRegistered = ok1 and ok2
+	return ns.widgetsRegistered
+end
+
+local function widgetActive(id)
+	if not (Baganator and Baganator.API and Baganator.API.IsCornerWidgetActive) then
+		return false
+	end
+	local ok, active = pcall(Baganator.API.IsCornerWidgetActive, id)
+	return ok and active == true
+end
+
+-- ---------------------------------------------------------------------------------------------------------
+-- Tooltip line
+-- ---------------------------------------------------------------------------------------------------------
+local function onTooltip(tooltip, data)
+	if type(data) ~= "table" or isSecret(data.id) or type(data.id) ~= "number" or not tooltip.AddLine then
+		return
+	end
+	local quality = C_Item.GetItemQualityByID(data.id)
+	if isSecret(quality) then
+		quality = nil
+	end
+	local action, path, flag = ns.evaluate(data.id, nil, quality)
+	if not action then
+		return
+	end
+	local k = L.KINDS[action.kind]
+	tooltip:AddLine(
+		("BagTriage: %s (%s)"):format(L.describe(action), path or "no group"),
+		k.color[1],
+		k.color[2],
+		k.color[3]
+	)
+	if flag then
+		tooltip:AddLine("Flagged: should be in " .. tostring(flag.want), FLAG_COLOR[1], FLAG_COLOR[2], FLAG_COLOR[3])
+	end
+end
+
+-- ---------------------------------------------------------------------------------------------------------
+-- selftest
+-- ---------------------------------------------------------------------------------------------------------
+function ns.status()
+	if not Baganator then
+		return "Baganator not loaded: no badges"
+	elseif not ns.tsmReady() then
+		return "TSM_API absent: badges hidden"
+	elseif not ns.widgetsRegistered then
+		return "corner widgets not registered: " .. tostring(ns.baganatorError or (selftest.lastError or {}).error)
+	elseif not widgetActive(BADGE_WIDGET) then
+		return "badge widget in no Baganator corner (Customise > Icons)"
+	end
+	return "ok"
+end
+
+function selftest.snapshot(phase)
+	local okB, buildVersion, buildNumber, _, interface = pcall(GetBuildInfo)
+	local me = ns.me()
+	local byKind = {}
+	for _, kind in pairs(ns.seen) do
+		byKind[kind] = (byKind[kind] or 0) + 1
+	end
+	local groups
+	if ns.tsmReady() and TSM_API.GetGroupPaths then
+		local paths = {}
+		tsmCall(TSM_API.GetGroupPaths, paths)
+		groups = #paths
+	end
+	ns.db.selftest = {
+		phase = phase,
+		version = version(),
+		build = okB and (tostring(buildVersion) .. "." .. tostring(buildNumber)) or "GetBuildInfo failed",
+		interface = okB and interface or nil,
+		project = WOW_PROJECT_ID,
+		loadedAt = selftest.loadedAt,
+		savedAt = date("%Y-%m-%d %H:%M:%S"),
+		status = ns.status(),
+		tsm = { found = ns.tsmReady(), groups = groups, lastError = ns.tsmError, postError = ns.postError },
+		baganator = {
+			found = Baganator ~= nil,
+			registered = ns.widgetsRegistered == true,
+			badgeActive = widgetActive(BADGE_WIDGET),
+			flagActive = widgetActive(FLAG_WIDGET),
+			error = ns.baganatorError,
+		},
+		role = me.role,
+		professions = me.professions,
+		badges = L.count(ns.seen),
+		byKind = byKind,
+		flags = L.count(ns.db.flags),
+		counters = ns.counters,
+		recent = ns.recent,
+		lastError = selftest.lastError,
+	}
+	return ns.db.selftest
+end
+
+-- ---------------------------------------------------------------------------------------------------------
+-- /bagtriage
+-- ---------------------------------------------------------------------------------------------------------
+function ns.statusLines()
+	local me = ns.me()
+	local out = {
+		("BagTriage %s: role %s, professions: %s"):format(
+			version(),
+			me.role,
+			#me.professions > 0 and table.concat(me.professions, ", ") or "none"
+		),
+		("  %d items badged, %d flags. Status: %s"):format(L.count(ns.seen), L.count(ns.db.flags), ns.status()),
+		"  /bagtriage bank | character | flags. Alt+Right-click an item in the bags to flag a wrong TSM group.",
+	}
+	return out
+end
+
+SLASH_BAGTRIAGE1 = "/bagtriage"
+SlashCmdList.BAGTRIAGE = function(msg)
+	msg = type(msg) == "string" and msg:lower() or ""
+	local cmd = msg:match("^(%S*)")
+	if cmd == "bank" or cmd == "character" then
+		ns.me().role = cmd
+		ns.refresh()
+		print(("BagTriage: this character is now a %s"):format(cmd == "bank" and "Bank (the poster)" or "Character"))
+	elseif cmd == "flags" then
+		local keys = {}
+		for key in pairs(ns.db.flags) do
+			keys[#keys + 1] = key
+		end
+		table.sort(keys)
+		print(("BagTriage: %d flags"):format(#keys))
+		for _, key in ipairs(keys) do
+			local f = ns.db.flags[key]
+			print(
+				("  %s: %s -> %s (%s)"):format(
+					key,
+					f.from ~= "" and f.from or "no group",
+					tostring(f.want),
+					tostring(f.role)
+				)
+			)
+		end
+	else
+		for _, line in ipairs(ns.statusLines()) do
+			print(line)
+		end
+	end
+end
+
+-- ---------------------------------------------------------------------------------------------------------
+-- Wiring
+-- ---------------------------------------------------------------------------------------------------------
+-- Baganator is an OptionalDep, so it is loaded by now; its corner auto-insert waits for its own load.
+guard("registerWidgets", ns.registerWidgets)
+
+local frame = CreateFrame("Frame")
+ns.frame = frame
+frame:RegisterEvent("ADDON_LOADED")
+frame:RegisterEvent("PLAYER_LOGIN")
+frame:RegisterEvent("PLAYER_LOGOUT")
+frame:RegisterEvent("SKILL_LINES_CHANGED")
+frame:RegisterEvent("PLAYER_REGEN_ENABLED")
+frame:SetScript("OnEvent", function(_, event, ...)
+	if event == "ADDON_LOADED" then
+		if ... == ADDON then
+			ns.initDB(BagTriageDB)
+		end
+	elseif event == "PLAYER_LOGIN" then
+		selftest.loadedAt = date("%Y-%m-%d %H:%M:%S")
+		guard("professions", ns.readProfessions)
+		if ns.tsmReady() and TSM_API.RegisterGroupItemCallback then
+			guard("tsmCallback", TSM_API.RegisterGroupItemCallback, "BagTriage:Badges", ns.refresh)
+		end
+		if TooltipDataProcessor and Enum.TooltipDataType then
+			TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, function(tooltip, data)
+				guard("tooltip", onTooltip, tooltip, data)
+			end)
+		end
+		guard("snapshot", selftest.snapshot, "login")
+	elseif event == "PLAYER_LOGOUT" then
+		guard("snapshot", selftest.snapshot, "logout")
+	elseif not ns.db then
+		return
+	elseif event == "SKILL_LINES_CHANGED" then
+		guard("professions", ns.readProfessions)
+		ns.refresh()
+	elseif event == "PLAYER_REGEN_ENABLED" then
+		guard("hooks", ns.flushHooks)
+	end
+end)

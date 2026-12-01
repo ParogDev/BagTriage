@@ -1,0 +1,211 @@
+-- Minimal WoW client globals so the addon loads under busted, plus a scriptable TSM_API and Baganator API.
+-- Dumb tables, not a client; the real check is the in-game reload.
+local M = {}
+
+local function noop() end
+
+local widgetMeta = {}
+
+local function widget(w)
+	w = setmetatable(w or {}, widgetMeta)
+	function w:SetText(s)
+		self._text = s
+	end
+	function w:GetText()
+		return self._text
+	end
+	function w:SetTextColor(r, g, b)
+		self._color = { r, g, b }
+	end
+	function w:CreateFontString()
+		return widget()
+	end
+	function w:HookScript(k, fn)
+		self["_hook" .. k] = fn
+	end
+	return w
+end
+widgetMeta.__index = function()
+	return noop
+end
+M.widget = widget
+
+local function newFrame()
+	local f = widget({ _events = {} })
+	function f:RegisterEvent(e)
+		self._events[e] = true
+	end
+	function f:SetScript(k, fn)
+		self["_" .. k] = fn
+	end
+	M.frames[#M.frames + 1] = f
+	return f
+end
+
+function M.install()
+	M.frames = {}
+	M.clock = 1000
+	M.chat = {}
+	M.groups = {} -- itemString -> path
+	M.prices = {} -- itemString -> post value
+	M.professions = { "Leatherworking", "Skinning" }
+	M.combat = false
+	M.widgets = {}
+	M.refreshes = 0
+	M.menus = {}
+	_G.CreateFrame = newFrame
+	_G.UIParent = widget()
+	_G.DEFAULT_CHAT_FRAME = {
+		AddMessage = function(_, line)
+			M.chat[#M.chat + 1] = line
+		end,
+	}
+	_G.SlashCmdList = {}
+	_G.WOW_PROJECT_ID = 18
+	_G.GetBuildInfo = function()
+		return "1.60.1", "70790", "Nov 4 2026", 16001
+	end
+	_G.C_AddOns = {
+		GetAddOnMetadata = function()
+			return "@project-version@"
+		end,
+	}
+	_G.C_Item = {
+		GetItemQualityByID = function()
+			return 1
+		end,
+	}
+	_G.date = function(fmt)
+		return os.date(fmt)
+	end
+	_G.time = function()
+		return 1700000000
+	end
+	_G.issecretvalue = function()
+		return false
+	end
+	_G.GetTime = function()
+		return M.clock
+	end
+	_G.UnitName = function()
+		return "Testchar"
+	end
+	_G.GetNormalizedRealmName = function()
+		return "TestRealm"
+	end
+	_G.GetProfessions = function()
+		local out = {}
+		for i = 1, #M.professions do
+			out[i] = i
+		end
+		return unpack(out)
+	end
+	_G.GetProfessionInfo = function(i)
+		return M.professions[i]
+	end
+	_G.InCombatLockdown = function()
+		return M.combat
+	end
+	_G.IsAltKeyDown = function()
+		return M.alt == true
+	end
+	_G.IsShiftKeyDown = function()
+		return false
+	end
+	_G.IsControlKeyDown = function()
+		return false
+	end
+	_G.Enum = { TooltipDataType = { Item = 0 } }
+	_G.TooltipDataProcessor = {
+		AddTooltipPostCall = function(_, fn)
+			M.tooltipHook = fn
+		end,
+	}
+	_G.MenuUtil = {
+		CreateContextMenu = function(owner, gen)
+			M.menus[#M.menus + 1] = { owner = owner, gen = gen }
+		end,
+	}
+	_G.TSM_API = {
+		ToItemString = function(link)
+			return link:match("^(i:%d+)")
+		end,
+		GetGroupPathByItem = function(s)
+			return M.groups[s]
+		end,
+		GetCustomPriceValue = function(_, s)
+			return M.prices[s]
+		end,
+		GetGroupPaths = function(result)
+			local seen = {}
+			for _, p in pairs(M.groups) do
+				if not seen[p] then
+					seen[p] = true
+					result[#result + 1] = p
+				end
+			end
+			return result
+		end,
+		RegisterGroupItemCallback = function(_, fn)
+			M.tsmCallback = fn
+		end,
+	}
+	_G.Baganator = {
+		Constants = { RefreshReason = { ItemWidgets = 1 } },
+		API = {
+			RegisterCornerWidget = function(label, id, onUpdate, onInit, pos)
+				M.widgets[id] = { label = label, onUpdate = onUpdate, onInit = onInit, pos = pos }
+			end,
+			IsCornerWidgetActive = function(id)
+				return M.widgets[id] ~= nil
+			end,
+			RequestItemButtonsRefresh = function()
+				M.refreshes = M.refreshes + 1
+			end,
+		},
+	}
+	_G.BagTriage = nil
+	_G.BagTriageDB = nil
+	return M
+end
+
+-- Loads the addon in TOC order with (ADDON_NAME, namespace) as varargs, then fires ADDON_LOADED and
+-- PLAYER_LOGIN the way the client does.
+function M.loadAddon(dir, saved)
+	local ns = {}
+	for _, f in ipairs({ "Groups.lua", "Logic.lua", "Core.lua" }) do
+		local chunk, err = loadfile(dir .. "/" .. f)
+		assert(chunk, err)
+		chunk("BagTriage", ns)
+	end
+	_G.BagTriageDB = saved
+	M.fire("ADDON_LOADED", "BagTriage")
+	M.fire("PLAYER_LOGIN")
+	M.ns = ns
+	return ns
+end
+
+function M.fire(event, ...)
+	for _, f in ipairs(M.frames) do
+		if f._OnEvent and (f._events[event] or event == "ADDON_LOADED") then
+			f._OnEvent(f, event, ...)
+		end
+	end
+end
+
+-- A menu description that records what was added.
+function M.menuDesc()
+	local d = { items = {} }
+	function d:CreateTitle(text)
+		self.items[#self.items + 1] = { title = text }
+	end
+	function d:CreateButton(text, fn)
+		local sub = M.menuDesc()
+		sub.text, sub.fn = text, fn
+		self.items[#self.items + 1] = sub
+		return sub
+	end
+	return d
+end
+
+return M

@@ -1,0 +1,8 @@
+# Changelog
+
+## 0.1.0
+
+- Baganator corner badge per item: Keep, Bank, Mail, Post, Sell or `?`, from the item's TSM group, this character's role and professions.
+- Alt+Right-click menu to flag a wrong TSM group; red `!` on flagged items; flags clear once TSM agrees.
+- Tooltip line with the action and the group path.
+- `/bagtriage bank | character | flags`.
