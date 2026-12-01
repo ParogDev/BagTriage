@@ -33,6 +33,15 @@ local function isUnder(path, root)
 	return path == root or path:sub(1, #root + 1) == root .. L.SEP
 end
 
+function L.underAny(path, roots)
+	for _, root in ipairs(roots or {}) do
+		if isUnder(path, root) then
+			return true
+		end
+	end
+	return false
+end
+
 -- The profession a group path belongs to: Materials`<Profession>, or any group under it. nil otherwise.
 function L.professionOf(path, groups)
 	if type(path) ~= "string" then
@@ -66,8 +75,25 @@ function L.decide(info)
 		return { kind = "unknown", why = "in no TSM group" }
 	end
 	local posts = type(info.postValue) == "number" and info.postValue >= 1
+	if L.underAny(path, groups.stay) then
+		return { kind = "keep", why = "stays with whoever bought it" }
+	end
+	if L.underAny(path, groups.toBank) then
+		if info.role == "bank" then
+			return posts and { kind = "post", why = "post price set" } or { kind = "sell", why = "no post price" }
+		end
+		return { kind = "mail", to = L.BANK, why = "goes to the bank" }
+	end
 	local prof = L.professionOf(path, groups)
 	if prof then
+		-- a dedicated crafter, when one is set, overrides the role table for its profession
+		local crafter = info.crafter and info.crafter(prof)
+		if crafter then
+			if info.me and L.sameName(info.me, crafter) then
+				return { kind = "bank", profession = prof, why = "you are the " .. prof .. " crafter" }
+			end
+			return { kind = "mail", to = crafter, profession = prof, why = crafter .. " is the " .. prof .. " crafter" }
+		end
 		if info.role == "bank" then
 			return { kind = "post", profession = prof, why = prof .. " material, the bank posts it" }
 		end
@@ -92,6 +118,34 @@ function L.decide(info)
 		return { kind = "mail", to = L.BANK, why = "post price set: the bank posts it" }
 	end
 	return { kind = "sell", why = "no post price" }
+end
+
+-- Character names compare without case and without a realm suffix on either side.
+function L.sameName(a, b)
+	local function base(s)
+		return (tostring(s):match("^([^%-]+)") or tostring(s)):lower()
+	end
+	return base(a) == base(b)
+end
+
+-- The crafter set for a profession in BagTriageDB.crafters, or nil (empty means none).
+function L.crafterFor(crafters, prof)
+	local c = crafters and crafters[prof]
+	if type(c) == "string" and c ~= "" then
+		return c
+	end
+	return nil
+end
+
+-- Canonical profession name from what the user typed ("leatherworking", "first aid"), or nil.
+function L.matchProfession(groups, typed)
+	typed = tostring(typed or ""):lower()
+	for _, name in ipairs(groups.professions) do
+		if name:lower() == typed then
+			return name
+		end
+	end
+	return nil
 end
 
 function L.describe(action)

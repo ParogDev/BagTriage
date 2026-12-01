@@ -48,6 +48,22 @@ describe("BagTriage", function()
 		assert.equal("P", badge(9999))
 	end)
 
+	it("sets and clears a crafter with /bagtriage crafter", function()
+		assert.equal("M", badge(4306)) -- Tailoring, no holder known: to the bank
+		SlashCmdList.BAGTRIAGE("crafter tailoring Testchar")
+		assert.equal("Testchar", BagTriageDB.crafters.Tailoring)
+		assert.equal("B", badge(4306))
+		SlashCmdList.BAGTRIAGE("crafter Leatherworking Stitch")
+		assert.equal("M", badge(2318)) -- has Leatherworking, but Stitch crafts it
+		SlashCmdList.BAGTRIAGE("crafter first aid Medic")
+		assert.equal("Medic", BagTriageDB.crafters["First Aid"])
+		SlashCmdList.BAGTRIAGE("crafter Leatherworking none")
+		assert.is_nil(BagTriageDB.crafters.Leatherworking)
+		assert.equal("B", badge(2318))
+		SlashCmdList.BAGTRIAGE("crafter nonsense Bob")
+		assert.is_nil(BagTriageDB.crafters.nonsense)
+	end)
+
 	it("hides the badge without TSM and says so", function()
 		_G.TSM_API = nil
 		assert.is_nil(badge(2318))
@@ -121,7 +137,7 @@ describe("BagTriage", function()
 		badge(2318)
 		BagTriageDB.flags["i:1"] = { want = "A", from = "", role = "bank", at = 1 }
 		local st = ns.selftest.snapshot("test")
-		assert.equal("0.1.0", st.version)
+		assert.equal("0.1.1", st.version)
 		assert.is_true(st.tsm.found)
 		assert.is_true(st.baganator.found)
 		assert.is_true(st.baganator.badgeActive)
