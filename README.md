@@ -19,6 +19,7 @@ If TSM has an item in the wrong group, Alt+Right-click it in the bags and choose
 
 - `/bagtriage bank`: this character posts. It has no professions.
 - `/bagtriage character`: this character uses items and may have professions. This is the default.
+- `/bagtriage crafter <profession> <name>` names one character as the crafter for a profession. That character banks the profession's materials, and every other character mails them to it, including the Bank character and other characters with the profession. `/bagtriage crafter <profession> none` clears it. By default no crafter is set.
 - `/bagtriage flags` lists the flags. `/bagtriage` alone shows the role, the professions and the status.
 
 The group names BagTriage acts on are in `Groups.lua`.

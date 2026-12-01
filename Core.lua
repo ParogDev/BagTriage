@@ -6,7 +6,7 @@ BagTriage = ns
 
 local L, G = ns.Logic, ns.Groups
 
-ns.VERSION = "0.1.0"
+ns.VERSION = "0.1.1"
 local CACHE_SECONDS = 15
 local BADGE_WIDGET, FLAG_WIDGET = "bagtriage", "bagtriage_flag"
 local FLAG_COLOR = { 1.00, 0.20, 0.20 }
@@ -45,6 +45,8 @@ function ns.initDB(saved)
 	local db = type(saved) == "table" and saved or {}
 	db.flags = type(db.flags) == "table" and db.flags or {}
 	db.characters = type(db.characters) == "table" and db.characters or {}
+	-- profession -> crafter's character name; empty until the user sets one (/bagtriage crafter)
+	db.crafters = type(db.crafters) == "table" and db.crafters or {}
 	db.selftest = db.selftest or {}
 	ns.db = db
 	BagTriageDB = db
@@ -159,6 +161,10 @@ local function holder(prof)
 	return L.holder(ns.db.characters, key, prof)
 end
 
+local function crafter(prof)
+	return L.crafterFor(ns.db.crafters, prof)
+end
+
 -- What TSM does with the item on this character. Returns action, path, flag; nil when TSM is absent.
 function ns.evaluate(itemID, itemLink, quality)
 	if not ns.tsmReady() or type(itemID) ~= "number" then
@@ -172,6 +178,8 @@ function ns.evaluate(itemID, itemLink, quality)
 		has = ns.has or {},
 		postValue = post,
 		holder = holder,
+		crafter = crafter,
+		me = UnitName("player"),
 		groups = G,
 	})
 	local flag, cleared = L.reconcile(ns.db.flags, itemID, path)
@@ -460,6 +468,7 @@ function selftest.snapshot(phase)
 		badges = L.count(ns.seen),
 		byKind = byKind,
 		flags = L.count(ns.db.flags),
+		crafters = L.count(ns.db.crafters),
 		counters = ns.counters,
 		recent = ns.recent,
 		lastError = selftest.lastError,
@@ -479,16 +488,34 @@ function ns.statusLines()
 			#me.professions > 0 and table.concat(me.professions, ", ") or "none"
 		),
 		("  %d items badged, %d flags. Status: %s"):format(L.count(ns.seen), L.count(ns.db.flags), ns.status()),
-		"  /bagtriage bank | character | flags. Alt+Right-click an item in the bags to flag a wrong TSM group.",
+		"  /bagtriage bank | character | flags | crafter <profession> <name|none>.",
+		"  Alt+Right-click an item in the bags to flag a wrong TSM group.",
 	}
 	return out
 end
 
 SLASH_BAGTRIAGE1 = "/bagtriage"
 SlashCmdList.BAGTRIAGE = function(msg)
-	msg = type(msg) == "string" and msg:lower() or ""
-	local cmd = msg:match("^(%S*)")
-	if cmd == "bank" or cmd == "character" then
+	msg = type(msg) == "string" and msg or ""
+	local cmd = (msg:match("^(%S*)") or ""):lower()
+	if cmd == "crafter" then
+		-- /bagtriage crafter <profession> <name|none>; the profession may be two words (First Aid)
+		local rest = msg:match("^%S+%s+(.-)%s*$") or ""
+		local profText, name = rest:match("^(.-)%s+(%S+)$")
+		local prof = L.matchProfession(G, profText)
+		if not prof or not name then
+			print("BagTriage: /bagtriage crafter <profession> <name>, or <profession> none to clear")
+			return
+		end
+		if name:lower() == "none" then
+			ns.db.crafters[prof] = nil
+			print(("BagTriage: no %s crafter: back to the role table"):format(prof))
+		else
+			ns.db.crafters[prof] = name
+			print(("BagTriage: %s is the %s crafter"):format(name, prof))
+		end
+		ns.refresh()
+	elseif cmd == "bank" or cmd == "character" then
 		ns.me().role = cmd
 		ns.refresh()
 		print(("BagTriage: this character is now a %s"):format(cmd == "bank" and "Bank (the poster)" or "Character"))

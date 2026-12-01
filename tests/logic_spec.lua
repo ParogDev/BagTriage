@@ -81,6 +81,53 @@ describe("decide", function()
 	end)
 end)
 
+describe("decide with a crafter", function()
+	local crafters = { Tailoring = "Stitch" }
+	local function crafter(prof)
+		return L.crafterFor(crafters, prof)
+	end
+
+	it("banks the profession's reagents on the crafter", function()
+		local a = decide({ path = "Materials`Tailoring", role = "character", me = "stitch", crafter = crafter })
+		assert.equal("bank", a.kind)
+	end)
+
+	it("mails them to the crafter from every other character, with the profession or without", function()
+		for _, t in ipairs({
+			{ role = "character", has = { Tailoring = true } },
+			{ role = "character", has = {}, holder = holderIs("Alt") },
+			{ role = "bank" },
+		}) do
+			t.path, t.me, t.crafter = "Materials`Tailoring`Bolts", "Other", crafter
+			local a = decide(t)
+			assert.equal("mail", a.kind)
+			assert.equal("Stitch", a.to)
+		end
+	end)
+
+	it("leaves the role table alone for professions without a crafter", function()
+		local a = decide({
+			path = "Materials`Leatherworking",
+			role = "character",
+			me = "Other",
+			has = { Leatherworking = true },
+			crafter = crafter,
+		})
+		assert.equal("bank", a.kind)
+		assert.equal("post", decide({ path = "Materials`Leatherworking", role = "bank", crafter = crafter }).kind)
+	end)
+
+	it("treats an empty crafter as none", function()
+		assert.is_nil(L.crafterFor({ Tailoring = "" }, "Tailoring"))
+		assert.is_nil(L.crafterFor(nil, "Tailoring"))
+	end)
+
+	it("matches names without case or realm", function()
+		assert.is_true(L.sameName("Stitch-Some Realm", "stitch"))
+		assert.is_false(L.sameName("Stitcher", "Stitch"))
+	end)
+end)
+
 describe("professionOf", function()
 	it("needs Materials and a listed profession", function()
 		assert.equal("Mining", L.professionOf("Materials`Mining", G))

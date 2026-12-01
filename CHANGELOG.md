@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.1
+
+- Optional crafter per profession (`/bagtriage crafter <profession> <name|none>`): the crafter banks that profession's materials, every other character mails them to the crafter.
+
 ## 0.1.0
 
 - Baganator corner badge per item: Keep, Bank, Mail, Post, Sell or `?`, from the item's TSM group, this character's role and professions.
