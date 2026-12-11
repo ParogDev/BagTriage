@@ -67,6 +67,10 @@ local function disenchantRoute(info, why)
 	if info.isEnchanter then
 		return { kind = "disenchant", why = why .. ": you are the enchanter" }
 	end
+	if not info.enchanter and info.role == "bank" then
+		-- the Bank never mails to itself: it holds the item until an enchanter is known
+		return { kind = "disenchant", why = why .. ": no enchanter known, hold it" }
+	end
 	return {
 		kind = "disenchant",
 		to = info.enchanter or L.BANK,

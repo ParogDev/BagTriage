@@ -203,12 +203,20 @@ function ns.enchanter()
 end
 
 -- Records what dewins said, for tools/tsm/disenchant.py. `from` is the group the item came from: it stays
--- what it was while the item sits in the enchanter group, so the tool can move it back once AH or vendor win.
+-- what it was while the item sits in the enchanter group, so the tool can move it back once AH or vendor win;
+-- "" when it was already there before BagTriage saw it elsewhere. Keep and Materials are never recorded.
 function ns.recordDisenchant(itemID, path, de)
+	if not path or L.underAny(path, { G.keep, G.materials }) then
+		return
+	end
 	local key = L.flagKey(itemID)
 	local old = ns.db.disenchant[key]
-	local inGroup = path and L.underAny(path, { G.toEnchanter })
-	local from = inGroup and old and old.from or path or ""
+	local from
+	if L.underAny(path, { G.toEnchanter }) then
+		from = old and old.from or ""
+	else
+		from = path
+	end
 	local win = type(de) == "number" and de >= 1
 	if old and old.win == win and old.from == from and old.gain == de then
 		return
@@ -241,7 +249,8 @@ function ns.evaluate(itemID, itemLink, quality)
 		holder = holder,
 		crafter = crafter,
 		me = ns.playerName(),
-		deGain = de,
+		-- disenchanting needs green or better: a white or grey weapon never badges D
+		deGain = (quality == nil or quality >= 2) and de or nil,
 		enchanter = enchanter,
 		isEnchanter = isEnchanter,
 		groups = G,
@@ -551,7 +560,10 @@ function selftest.snapshot(phase)
 				isEnchanter = isEnchanter == true,
 			}
 		end)(),
-		fullName = ns.playerName() ~= UnitName("player"),
+		fullName = (function()
+			local surname = select(2, UnitName("player"))
+			return not isSecret(surname) and type(surname) == "string" and surname ~= ""
+		end)(),
 		counters = ns.counters,
 		recent = ns.recent,
 		lastError = selftest.lastError,

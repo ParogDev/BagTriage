@@ -174,6 +174,28 @@ describe("BagTriage", function()
 		assert.equal("BoE gear", rec.from)
 	end)
 
+	it("never records Keep or Materials items, and keeps from empty for items found in the group", function()
+		M.classes[5555], M.classes[6666], M.classes[7777] = 4, 4, 4
+		M.groups["i:5555"] = "Keep (never post)"
+		M.groups["i:6666"] = "Materials`Enchanting"
+		M.groups["i:7777"] = "To the enchanter"
+		M.dewins["i:5555"], M.dewins["i:6666"], M.dewins["i:7777"] = 500, 500, 500
+		ns.refresh()
+		badge(5555, 4)
+		badge(6666, 2)
+		badge(7777, 2)
+		assert.is_nil(BagTriageDB.disenchant["i:5555"])
+		assert.is_nil(BagTriageDB.disenchant["i:6666"])
+		assert.equal("", BagTriageDB.disenchant["i:7777"].from)
+	end)
+
+	it("never badges D on a white weapon", function()
+		M.classes[9999] = 2
+		M.dewins["i:9999"] = 66
+		ns.refresh()
+		assert.equal("M", badge(9999, 1))
+	end)
+
 	it("ignores dewins on items that are not weapons or armor", function()
 		M.dewins["i:9999"] = 500 -- e.g. a prospecting value: not ours
 		ns.refresh()
