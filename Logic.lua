@@ -15,6 +15,7 @@ L.KINDS = {
 	mail = { badge = "M", color = { 0.85, 0.55, 1.00 }, words = "Mail" },
 	post = { badge = "P", color = { 0.35, 0.95, 0.45 }, words = "Post" },
 	sell = { badge = "S", color = { 0.75, 0.75, 0.75 }, words = "Sell" },
+	disenchant = { badge = "D", color = { 1.00, 0.50, 0.85 }, words = "Disenchant" },
 	unknown = { badge = "?", color = { 1.00, 0.45, 0.30 }, words = "No TSM group" },
 }
 
@@ -59,9 +60,24 @@ function L.professionOf(path, groups)
 	return nil
 end
 
+-- The disenchant route: the enchanter group, or an item whose TSM `dewins` (disenchant beats vendor and AH)
+-- is at least 1 copper. On the enchanter it says Disenchant; everyone else mails it to the enchanter, or to
+-- the Bank when no enchanter is known (TSM's Mail-To-Disenchanter target falls back the same way).
+local function disenchantRoute(info, why)
+	if info.isEnchanter then
+		return { kind = "disenchant", why = why .. ": you are the enchanter" }
+	end
+	return {
+		kind = "disenchant",
+		to = info.enchanter or L.BANK,
+		why = why .. (info.enchanter and "" or ": no enchanter known"),
+	}
+end
+
 -- info: path (TSM group path or nil), quality (0 = grey), role ("bank" | "character"), has (set of this
--- character's professions), postValue (copper or nil), holder(profession) -> name or nil, groups.
--- Returns { kind, to, profession, why }; `to` is set for mail.
+-- character's professions), postValue (copper or nil), holder(profession) -> name or nil, deGain (copper by
+-- which disenchanting beats vendor and AH, or nil), enchanter (name or nil), isEnchanter, groups.
+-- Returns { kind, to, profession, why }; `to` is set for mail and for disenchant away from the enchanter.
 function L.decide(info)
 	local groups = info.groups
 	local path = info.path
@@ -108,6 +124,12 @@ function L.decide(info)
 			why = who and (who .. " has " .. prof) or ("no character with " .. prof .. " known: to the bank"),
 		}
 	end
+	if groups.toEnchanter and isUnder(path, groups.toEnchanter) then
+		return disenchantRoute(info, "in " .. groups.toEnchanter)
+	end
+	if type(info.deGain) == "number" and info.deGain >= 1 then
+		return disenchantRoute(info, "disenchant beats vendor and AH")
+	end
 	if info.role == "bank" then
 		if posts then
 			return { kind = "post", why = "post price set" }
@@ -137,6 +159,34 @@ function L.crafterFor(crafters, prof)
 	return nil
 end
 
+-- The full character name. On Forever UnitName returns the first name and the surname apart ("Ada",
+-- "Vault"); TSM joins them with the client's surname separator. A nil or empty surname leaves the name alone.
+function L.fullName(name, surname, sep)
+	if type(surname) == "string" and surname ~= "" then
+		return tostring(name) .. (sep or " ") .. surname
+	end
+	return name
+end
+
+-- "/bagtriage crafter <profession> <name>": the profession may be two words and the name may hold a space.
+-- Returns profession, name (either nil when absent).
+function L.parseCrafter(groups, rest)
+	rest = tostring(rest or ""):gsub("^%s+", ""):gsub("%s+$", "")
+	local lower = rest:lower()
+	local best
+	for _, prof in ipairs(groups.professions) do
+		local p = prof:lower()
+		if lower:sub(1, #p + 1) == p .. " " and (not best or #prof > #best) then
+			best = prof
+		end
+	end
+	if not best then
+		return nil, nil
+	end
+	local name = rest:sub(#best + 2):gsub("^%s+", "")
+	return best, name ~= "" and name or nil
+end
+
 -- Canonical profession name from what the user typed ("leatherworking", "first aid"), or nil.
 function L.matchProfession(groups, typed)
 	typed = tostring(typed or ""):lower()
@@ -152,6 +202,9 @@ function L.describe(action)
 	local k = L.KINDS[action.kind]
 	if action.kind == "mail" then
 		return k.words .. " -> " .. tostring(action.to)
+	end
+	if action.kind == "disenchant" and action.to then
+		return k.words .. ": mail -> " .. tostring(action.to)
 	end
 	return k.words
 end

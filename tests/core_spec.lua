@@ -133,11 +133,72 @@ describe("BagTriage", function()
 		assert.equal(1, ns.counters.flagsCleared)
 	end)
 
+	it("keys a Forever character by first name and surname, and drops schema 1 entries", function()
+		M = mock.install()
+		M.name, M.surname = "Ada", "Vault"
+		ns = M.loadAddon(".", { characters = { ["Ada-"] = { role = "bank", professions = {} } } })
+		assert.equal("Ada Vault", ns.playerName())
+		assert.is_nil(BagTriageDB.characters["Ada-"])
+		assert.equal("character", ns.role())
+		SlashCmdList.BAGTRIAGE("bank")
+		assert.equal("bank", BagTriageDB.characters["Ada Vault-TestRealm"].role)
+		assert.equal(2, BagTriageDB.schema)
+	end)
+
+	it("sets a crafter whose name holds a space", function()
+		SlashCmdList.BAGTRIAGE("crafter enchanting Ada Dust")
+		assert.equal("Ada Dust", BagTriageDB.crafters.Enchanting)
+		SlashCmdList.BAGTRIAGE("crafter first aid Ada Medic")
+		assert.equal("Ada Medic", BagTriageDB.crafters["First Aid"])
+	end)
+
+	it("badges D and mails to the enchanter when disenchanting wins, and records it", function()
+		M.classes[9999] = 4
+		M.dewins["i:9999"] = 66
+		BagTriageDB.characters["Ada Dust-TestRealm"] = { role = "character", professions = { "Enchanting" } }
+		ns.refresh()
+		assert.equal("D", badge(9999, 2))
+		local action = ns.evaluate(9999, nil, 2)
+		assert.equal("Disenchant: mail -> Ada Dust", ns.Logic.describe(action))
+		local rec = BagTriageDB.disenchant["i:9999"]
+		assert.is_true(rec.win)
+		assert.equal(66, rec.gain)
+		assert.equal("BoE gear", rec.from)
+		-- in the enchanter group and no longer winning: `from` keeps the original group
+		M.groups["i:9999"] = "To the enchanter"
+		M.dewins["i:9999"] = nil
+		ns.refresh()
+		assert.equal("D", badge(9999, 2))
+		rec = BagTriageDB.disenchant["i:9999"]
+		assert.is_false(rec.win)
+		assert.equal("BoE gear", rec.from)
+	end)
+
+	it("ignores dewins on items that are not weapons or armor", function()
+		M.dewins["i:9999"] = 500 -- e.g. a prospecting value: not ours
+		ns.refresh()
+		assert.equal("M", badge(9999, 2))
+		assert.is_nil(BagTriageDB.disenchant["i:9999"])
+	end)
+
+	it("says Disenchant on the enchanter itself", function()
+		M = mock.install()
+		M.professions = { "Enchanting", "Tailoring" }
+		M.groups["i:9999"] = "BoE gear"
+		M.classes[9999] = 2
+		M.dewins["i:9999"] = 10
+		ns = M.loadAddon(".", nil)
+		local action = ns.evaluate(9999, nil, 2)
+		assert.equal("disenchant", action.kind)
+		assert.is_nil(action.to)
+	end)
+
 	it("writes the selftest", function()
 		badge(2318)
 		BagTriageDB.flags["i:1"] = { want = "A", from = "", role = "bank", at = 1 }
 		local st = ns.selftest.snapshot("test")
-		assert.equal("0.1.1", st.version)
+		assert.equal("0.2.0", st.version)
+		assert.equal(0, st.disenchant.recorded)
 		assert.is_true(st.tsm.found)
 		assert.is_true(st.baganator.found)
 		assert.is_true(st.baganator.badgeActive)

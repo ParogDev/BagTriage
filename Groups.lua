@@ -34,4 +34,10 @@ ns.Groups = {
 	},
 	-- the TSM custom price source that decides Post (value >= 1 copper) against Sell
 	postSource = "post",
+	-- the TSM custom price source by which disenchanting beats both vendor and AH (>= 1 copper: disenchant)
+	deSource = "dewins",
+	-- the group TSM mails to the enchanter from everyone else (tools/tsm/disenchant.py fills it)
+	toEnchanter = "To the enchanter",
+	-- the profession that disenchants
+	enchanting = "Enchanting",
 }
