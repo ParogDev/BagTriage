@@ -6,7 +6,10 @@ BagTriage = ns
 
 local L, G = ns.Logic, ns.Groups
 
-ns.VERSION = "0.1.1"
+ns.VERSION = "0.2.0"
+local DB_SCHEMA = 2
+-- item classes a disenchant can apply to (Enum.ItemClass Weapon, Armor)
+local DE_CLASSES = { [2] = true, [4] = true }
 local CACHE_SECONDS = 15
 local BADGE_WIDGET, FLAG_WIDGET = "bagtriage", "bagtriage_flag"
 local FLAG_COLOR = { 1.00, 0.20, 0.20 }
@@ -47,6 +50,15 @@ function ns.initDB(saved)
 	db.characters = type(db.characters) == "table" and db.characters or {}
 	-- profession -> crafter's character name; empty until the user sets one (/bagtriage crafter)
 	db.crafters = type(db.crafters) == "table" and db.crafters or {}
+	-- "i:<itemID>" -> { win, gain, from, at }: what TSM's dewins said the last time the item was badged.
+	-- tools/tsm/disenchant.py in the scaffolding reads this shape; keep it exactly.
+	db.disenchant = type(db.disenchant) == "table" and db.disenchant or {}
+	if (tonumber(db.schema) or 1) < DB_SCHEMA then
+		-- schema 1 keyed characters by UnitName's first name only, so every "First Surname" character of the
+		-- account shared one entry and one role. Each character re-registers at its next login.
+		db.characters = {}
+		db.schema = DB_SCHEMA
+	end
 	db.selftest = db.selftest or {}
 	ns.db = db
 	BagTriageDB = db
@@ -56,10 +68,21 @@ end
 -- ---------------------------------------------------------------------------------------------------------
 -- This character: role and professions
 -- ---------------------------------------------------------------------------------------------------------
+-- "First Surname" on Forever (UnitName returns the two apart), the plain name elsewhere.
+function ns.playerName()
+	local name, surname = UnitName("player")
+	if isSecret(name) or isSecret(surname) then
+		return tostring(ns.lastName or "?")
+	end
+	local consts = Constants and Constants.CharacterNameSeparatorConsts
+	local sep = consts and consts.CHARACTERNAME_SURNAME_SEPARATOR or " "
+	ns.lastName = L.fullName(name, surname, sep)
+	return ns.lastName
+end
+
 function ns.charKey()
-	local name = UnitName("player")
 	local realm = GetNormalizedRealmName and GetNormalizedRealmName()
-	return tostring(name) .. "-" .. tostring(realm or "?")
+	return tostring(ns.playerName()) .. "-" .. tostring(realm or "?")
 end
 
 function ns.me()
@@ -137,7 +160,7 @@ function ns.lookup(itemID, itemLink)
 	local now = GetTime()
 	local c = cache[itemID]
 	if c and now - c.t < CACHE_SECONDS then
-		return c.path, c.post
+		return c.path, c.post, c.de, c.deClass
 	end
 	local s = ns.itemString(itemID, itemLink)
 	local base = "i:" .. tostring(itemID)
@@ -152,8 +175,53 @@ function ns.lookup(itemID, itemLink)
 			ns.postError = tostring(err)
 		end
 	end
-	cache[itemID] = { t = now, path = path, post = post }
-	return path, post
+	-- dewins only for weapons and armor: TSM's destroy value also counts milling and prospecting
+	local de
+	local classID = C_Item.GetItemInfoInstant and select(6, C_Item.GetItemInfoInstant(itemID))
+	if DE_CLASSES[classID] then
+		de = tsmCall(TSM_API.GetCustomPriceValue, G.deSource, s)
+		de = type(de) == "number" and de or nil
+	end
+	local deClass = DE_CLASSES[classID] == true
+	cache[itemID] = { t = now, path = path, post = post, de = de, deClass = deClass }
+	return path, post, de, deClass
+end
+
+-- The enchanter: the Enchanting crafter when one is set, this character when it has Enchanting, else the
+-- first other character known to have it. Returns name or nil, and whether it is this character.
+function ns.enchanter()
+	local prof = G.enchanting
+	local c = L.crafterFor(ns.db.crafters, prof)
+	if c then
+		return c, L.sameName(ns.playerName(), c)
+	end
+	if ns.has and ns.has[prof] then
+		return ns.playerName(), true
+	end
+	local _, key = ns.me()
+	return L.holder(ns.db.characters, key, prof), false
+end
+
+-- Records what dewins said, for tools/tsm/disenchant.py. `from` is the group the item came from: it stays
+-- what it was while the item sits in the enchanter group, so the tool can move it back once AH or vendor win;
+-- "" when it was already there before BagTriage saw it elsewhere. Keep and Materials are never recorded.
+function ns.recordDisenchant(itemID, path, de)
+	if not path or L.underAny(path, { G.keep, G.materials }) then
+		return
+	end
+	local key = L.flagKey(itemID)
+	local old = ns.db.disenchant[key]
+	local from
+	if L.underAny(path, { G.toEnchanter }) then
+		from = old and old.from or ""
+	else
+		from = path
+	end
+	local win = type(de) == "number" and de >= 1
+	if old and old.win == win and old.from == from and old.gain == de then
+		return
+	end
+	ns.db.disenchant[key] = { win = win, gain = de, from = from, at = time() }
 end
 
 local function holder(prof)
@@ -170,7 +238,8 @@ function ns.evaluate(itemID, itemLink, quality)
 	if not ns.tsmReady() or type(itemID) ~= "number" then
 		return nil
 	end
-	local path, post = ns.lookup(itemID, itemLink)
+	local path, post, de, deClass = ns.lookup(itemID, itemLink)
+	local enchanter, isEnchanter = ns.enchanter()
 	local action = L.decide({
 		path = path,
 		quality = quality,
@@ -179,9 +248,16 @@ function ns.evaluate(itemID, itemLink, quality)
 		postValue = post,
 		holder = holder,
 		crafter = crafter,
-		me = UnitName("player"),
+		me = ns.playerName(),
+		-- disenchanting needs green or better: a white or grey weapon never badges D
+		deGain = (quality == nil or quality >= 2) and de or nil,
+		enchanter = enchanter,
+		isEnchanter = isEnchanter,
 		groups = G,
 	})
+	if deClass and path and (quality == nil or quality >= 2) then
+		ns.recordDisenchant(itemID, path, de)
+	end
 	local flag, cleared = L.reconcile(ns.db.flags, itemID, path)
 	if cleared then
 		ns.counters.flagsCleared = ns.counters.flagsCleared + 1
@@ -469,6 +545,25 @@ function selftest.snapshot(phase)
 		byKind = byKind,
 		flags = L.count(ns.db.flags),
 		crafters = L.count(ns.db.crafters),
+		disenchant = (function()
+			local wins = 0
+			for _, d in pairs(ns.db.disenchant) do
+				if d.win then
+					wins = wins + 1
+				end
+			end
+			local enchanter, isEnchanter = ns.enchanter()
+			return {
+				recorded = L.count(ns.db.disenchant),
+				wins = wins,
+				enchanterKnown = enchanter ~= nil,
+				isEnchanter = isEnchanter == true,
+			}
+		end)(),
+		fullName = (function()
+			local surname = select(2, UnitName("player"))
+			return not isSecret(surname) and type(surname) == "string" and surname ~= ""
+		end)(),
 		counters = ns.counters,
 		recent = ns.recent,
 		lastError = selftest.lastError,
@@ -488,6 +583,7 @@ function ns.statusLines()
 			#me.professions > 0 and table.concat(me.professions, ", ") or "none"
 		),
 		("  %d items badged, %d flags. Status: %s"):format(L.count(ns.seen), L.count(ns.db.flags), ns.status()),
+		("  Enchanter: %s."):format(tostring((ns.enchanter()) or "none known")),
 		"  /bagtriage bank | character | flags | crafter <profession> <name|none>.",
 		"  Alt+Right-click an item in the bags to flag a wrong TSM group.",
 	}
@@ -500,9 +596,9 @@ SlashCmdList.BAGTRIAGE = function(msg)
 	local cmd = (msg:match("^(%S*)") or ""):lower()
 	if cmd == "crafter" then
 		-- /bagtriage crafter <profession> <name|none>; the profession may be two words (First Aid)
+		-- and the name may hold a space (Forever's "First Surname")
 		local rest = msg:match("^%S+%s+(.-)%s*$") or ""
-		local profText, name = rest:match("^(.-)%s+(%S+)$")
-		local prof = L.matchProfession(G, profText)
+		local prof, name = L.parseCrafter(G, rest)
 		if not prof or not name then
 			print("BagTriage: /bagtriage crafter <profession> <name>, or <profession> none to clear")
 			return

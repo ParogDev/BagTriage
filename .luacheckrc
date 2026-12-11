@@ -28,6 +28,7 @@ end
 -- FrameXML and other addons' globals the generated list doesn't carry (it is built from the C API lists).
 for _, g in ipairs({
 	"DEFAULT_CHAT_FRAME", "UIParent", "MenuUtil", "TooltipDataProcessor", "Enum", "Baganator", "TSM_API",
+	"Constants",
 }) do
 	read_globals[#read_globals + 1] = g
 end

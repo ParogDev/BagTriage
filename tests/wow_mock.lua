@@ -48,6 +48,9 @@ function M.install()
 	M.chat = {}
 	M.groups = {} -- itemString -> path
 	M.prices = {} -- itemString -> post value
+	M.dewins = {} -- itemString -> dewins value
+	M.classes = {} -- itemID -> item classID (2 weapon, 4 armor)
+	M.name, M.surname = "Testchar", nil
 	M.professions = { "Leatherworking", "Skinning" }
 	M.combat = false
 	M.widgets = {}
@@ -74,6 +77,9 @@ function M.install()
 		GetItemQualityByID = function()
 			return 1
 		end,
+		GetItemInfoInstant = function(id)
+			return id, nil, nil, nil, nil, M.classes[id]
+		end,
 	}
 	_G.date = function(fmt)
 		return os.date(fmt)
@@ -88,8 +94,9 @@ function M.install()
 		return M.clock
 	end
 	_G.UnitName = function()
-		return "Testchar"
+		return M.name, M.surname
 	end
+	_G.Constants = { CharacterNameSeparatorConsts = { CHARACTERNAME_SURNAME_SEPARATOR = " " } }
 	_G.GetNormalizedRealmName = function()
 		return "TestRealm"
 	end
@@ -133,7 +140,10 @@ function M.install()
 		GetGroupPathByItem = function(s)
 			return M.groups[s]
 		end,
-		GetCustomPriceValue = function(_, s)
+		GetCustomPriceValue = function(source, s)
+			if source == "dewins" then
+				return M.dewins[s]
+			end
 			return M.prices[s]
 		end,
 		GetGroupPaths = function(result)
