@@ -215,11 +215,97 @@ describe("BagTriage", function()
 		assert.is_nil(action.to)
 	end)
 
+	it("saves a note from the menu with what BagTriage showed for the item", function()
+		local root = M.menuDesc()
+		ns.buildMenu(root, details(9999))
+		local add
+		for _, item in ipairs(root.items) do
+			if item.text == "Add a note for Claude..." then
+				add = item
+			end
+		end
+		assert.is_not_nil(add)
+		add.fn()
+		local p = M.popups[1]
+		assert.equal("BAGTRIAGE_NOTE", p.which)
+		assert.equal(9999, p.data.id)
+		assert.equal("BoE gear", p.data.group)
+		assert.truthy(p.data.action:find("^Mail"))
+
+		-- the user types and presses Enter
+		local dialog = {
+			Hide = function(self)
+				self.hidden = true
+			end,
+		}
+		local box = {
+			GetText = function()
+				return "  should be Keep, it is my offhand  "
+			end,
+			GetParent = function()
+				return dialog
+			end,
+		}
+		StaticPopupDialogs.BAGTRIAGE_NOTE.EditBoxOnEnterPressed(box, p.data)
+		assert.is_true(dialog.hidden)
+		local n = BagTriageDB.notes[1]
+		assert.equal("should be Keep, it is my offhand", n.text)
+		assert.equal("Testchar", n.char)
+		assert.equal(9999, n.item.id)
+
+		-- the menu and the tooltip show it
+		root = M.menuDesc()
+		ns.buildMenu(root, details(9999))
+		local shown
+		for _, item in ipairs(root.items) do
+			if item.title == "Note: should be Keep, it is my offhand" then
+				shown = true
+			end
+		end
+		assert.is_true(shown)
+		local lines = {}
+		M.tooltipHook({
+			AddLine = function(_, l)
+				lines[#lines + 1] = l
+			end,
+		}, { id = 9999 })
+		assert.equal("Note: should be Keep, it is my offhand", lines[#lines])
+	end)
+
+	it("takes notes from /bagtriage note, lists and clears them", function()
+		SlashCmdList.BAGTRIAGE("note")
+		assert.equal(0, #BagTriageDB.notes)
+		SlashCmdList.BAGTRIAGE("note the Post badge is wrong for bags")
+		SlashCmdList.BAGTRIAGE("note |cff1eff00|Hitem:2318::::::::60:::::|h[Light Leather]|h|r goes to the crafter")
+		assert.equal(2, #BagTriageDB.notes)
+		assert.is_nil(BagTriageDB.notes[1].item)
+		local n = BagTriageDB.notes[2]
+		assert.equal("[Light Leather] goes to the crafter", n.text)
+		assert.equal(2318, n.item.id)
+		assert.equal("Materials`Leatherworking", n.item.group)
+		assert.equal("Light Leather", n.item.name)
+		M.chat = {}
+		SlashCmdList.BAGTRIAGE("notes")
+		assert.equal("BagTriage: 2 notes", M.chat[1])
+		assert.equal("  1. the Post badge is wrong for bags", M.chat[2])
+		assert.equal("  2. [Light Leather] goes to the crafter", M.chat[3])
+		SlashCmdList.BAGTRIAGE("notes clear")
+		assert.equal(0, #BagTriageDB.notes)
+	end)
+
+	it("keeps notes across a reload", function()
+		local saved = { notes = { { text = "x", char = "A", at = 1 } } }
+		ns = M.loadAddon(".", saved)
+		assert.equal("x", BagTriageDB.notes[1].text)
+	end)
+
 	it("writes the selftest", function()
+		SlashCmdList.BAGTRIAGE("note one")
 		badge(2318)
 		BagTriageDB.flags["i:1"] = { want = "A", from = "", role = "bank", at = 1 }
 		local st = ns.selftest.snapshot("test")
-		assert.equal("0.2.0", st.version)
+		assert.equal("0.3.0", st.version)
+		assert.equal(1, st.notes)
 		assert.equal(0, st.disenchant.recorded)
 		assert.is_true(st.tsm.found)
 		assert.is_true(st.baganator.found)

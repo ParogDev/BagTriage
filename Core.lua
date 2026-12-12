@@ -6,13 +6,14 @@ BagTriage = ns
 
 local L, G = ns.Logic, ns.Groups
 
-ns.VERSION = "0.2.0"
+ns.VERSION = "0.3.0"
 local DB_SCHEMA = 2
 -- item classes a disenchant can apply to (Enum.ItemClass Weapon, Armor)
 local DE_CLASSES = { [2] = true, [4] = true }
 local CACHE_SECONDS = 15
 local BADGE_WIDGET, FLAG_WIDGET = "bagtriage", "bagtriage_flag"
 local FLAG_COLOR = { 1.00, 0.20, 0.20 }
+local NOTE_COLOR = { 1.00, 0.82, 0.00 }
 
 local function isSecret(v)
 	return issecretvalue ~= nil and issecretvalue(v)
@@ -24,7 +25,7 @@ end
 
 local selftest = {}
 ns.selftest = selftest
-ns.counters = { flagsCleared = 0, flagsSet = 0, menus = 0, hooked = 0, tsmErrors = 0 }
+ns.counters = { flagsCleared = 0, flagsSet = 0, menus = 0, hooked = 0, tsmErrors = 0, notesAdded = 0 }
 ns.seen = {} -- itemID -> kind, for the badge count
 ns.recent = {} -- the last decisions, for the selftest
 
@@ -53,6 +54,9 @@ function ns.initDB(saved)
 	-- "i:<itemID>" -> { win, gain, from, at }: what TSM's dewins said the last time the item was badged.
 	-- tools/tsm/disenchant.py in the scaffolding reads this shape; keep it exactly.
 	db.disenchant = type(db.disenchant) == "table" and db.disenchant or {}
+	-- { text, char, at, item = { id, name, group, action } }: notes for a later session with Claude, oldest
+	-- first. Only the user adds them (Alt+Right-click > Add a note, /bagtriage note) and clears them.
+	db.notes = type(db.notes) == "table" and db.notes or {}
 	if (tonumber(db.schema) or 1) < DB_SCHEMA then
 		-- schema 1 keyed characters by UnitName's first name only, so every "First Surname" character of the
 		-- account shared one entry and one role. Each character re-registers at its next login.
@@ -296,6 +300,62 @@ function ns.flag(itemID, want, current, label)
 	ns.refresh()
 end
 
+-- What BagTriage showed for the item when the note was written, so the note reads on its own later.
+function ns.itemContext(itemID, itemLink, quality)
+	local item = { id = itemID }
+	local name = C_Item.GetItemNameByID and C_Item.GetItemNameByID(itemID)
+	if type(name) == "string" and not isSecret(name) then
+		item.name = name
+	elseif type(itemLink) == "string" and not isSecret(itemLink) then
+		item.name = itemLink:match("|h%[(.-)%]|h")
+	end
+	local action, path = ns.evaluate(itemID, itemLink, quality)
+	if action then
+		item.group = path or ""
+		item.action = ("%s (%s)"):format(L.describe(action), action.why)
+	end
+	return item
+end
+
+function ns.addNote(text, item)
+	local n = L.addNote(ns.db.notes, text, item, ns.playerName(), time())
+	if not n then
+		print("BagTriage: empty note, nothing saved")
+		return nil
+	end
+	ns.counters.notesAdded = ns.counters.notesAdded + 1
+	local about = item and (" about " .. tostring(item.name or ("item " .. item.id))) or ""
+	print(("BagTriage: note %d saved%s. It reaches the file at the next /reload."):format(#ns.db.notes, about))
+	return n
+end
+
+StaticPopupDialogs.BAGTRIAGE_NOTE = {
+	text = "BagTriage note for %s",
+	button1 = ACCEPT or "Accept",
+	button2 = CANCEL or "Cancel",
+	hasEditBox = 1,
+	maxLetters = L.NOTE_MAX,
+	editBoxWidth = 350,
+	OnAccept = function(dialog, item)
+		guard("note", ns.addNote, dialog:GetEditBox():GetText(), item)
+	end,
+	EditBoxOnEnterPressed = function(editBox, item)
+		guard("note", ns.addNote, editBox:GetText(), item)
+		editBox:GetParent():Hide()
+	end,
+	EditBoxOnEscapePressed = function(editBox)
+		editBox:GetParent():Hide()
+	end,
+	timeout = 0,
+	whileDead = 1,
+	hideOnEscape = 1,
+}
+
+function ns.openNote(bgr)
+	local item = ns.itemContext(bgr.itemID, bgr.itemLink, bgr.quality)
+	StaticPopup_Show("BAGTRIAGE_NOTE", tostring(item.name or ("item " .. item.id)), nil, item)
+end
+
 local function addTree(desc, node, bgr, current)
 	for _, child in ipairs(node.children) do
 		local label = child.name .. (child.path == current and " (now)" or "")
@@ -342,6 +402,13 @@ function ns.buildMenu(root, bgr)
 			ns.refresh()
 		end)
 	end
+	local notes = L.notesFor(ns.db.notes, bgr.itemID)
+	if #notes > 0 then
+		root:CreateTitle(("Note: %s"):format(notes[#notes].text))
+	end
+	root:CreateButton("Add a note for Claude...", function()
+		guard("openNote", ns.openNote, bgr)
+	end)
 end
 
 function ns.openMenu(button)
@@ -491,6 +558,11 @@ local function onTooltip(tooltip, data)
 	if flag then
 		tooltip:AddLine("Flagged: should be in " .. tostring(flag.want), FLAG_COLOR[1], FLAG_COLOR[2], FLAG_COLOR[3])
 	end
+	local notes = L.notesFor(ns.db.notes, data.id)
+	if #notes > 0 then
+		local more = #notes > 1 and (" (+%d)"):format(#notes - 1) or ""
+		tooltip:AddLine("Note: " .. notes[#notes].text .. more, NOTE_COLOR[1], NOTE_COLOR[2], NOTE_COLOR[3], true)
+	end
 end
 
 -- ---------------------------------------------------------------------------------------------------------
@@ -544,6 +616,7 @@ function selftest.snapshot(phase)
 		badges = L.count(ns.seen),
 		byKind = byKind,
 		flags = L.count(ns.db.flags),
+		notes = #ns.db.notes,
 		crafters = L.count(ns.db.crafters),
 		disenchant = (function()
 			local wins = 0
@@ -584,8 +657,10 @@ function ns.statusLines()
 		),
 		("  %d items badged, %d flags. Status: %s"):format(L.count(ns.seen), L.count(ns.db.flags), ns.status()),
 		("  Enchanter: %s."):format(tostring((ns.enchanter()) or "none known")),
+		("  %d notes for Claude."):format(#ns.db.notes),
 		"  /bagtriage bank | character | flags | crafter <profession> <name|none>.",
-		"  Alt+Right-click an item in the bags to flag a wrong TSM group.",
+		"  /bagtriage note <text> | notes | notes clear.",
+		"  Alt+Right-click an item in the bags to flag a wrong TSM group or add a note.",
 	}
 	return out
 end
@@ -615,6 +690,34 @@ SlashCmdList.BAGTRIAGE = function(msg)
 		ns.me().role = cmd
 		ns.refresh()
 		print(("BagTriage: this character is now a %s"):format(cmd == "bank" and "Bank (the poster)" or "Character"))
+	elseif cmd == "note" then
+		-- /bagtriage note <text>; Shift-click an item into the line to tie the note to it
+		local text = msg:match("^%S+%s+(.-)%s*$") or ""
+		local id = L.noteItemID(text)
+		if text == "" then
+			print("BagTriage: /bagtriage note <text>. Shift-click an item into the line to tie the note to it.")
+			return
+		end
+		local item
+		if id then
+			local quality = C_Item.GetItemQualityByID(id)
+			item = ns.itemContext(id, text:match("|c.-|r"), not isSecret(quality) and quality or nil)
+		end
+		ns.addNote(text, item)
+	elseif cmd == "notes" then
+		local sub = (msg:match("^%S+%s+(%S+)") or ""):lower()
+		if sub == "clear" then
+			local n = #ns.db.notes
+			ns.db.notes = {}
+			print(("BagTriage: %d notes cleared"):format(n))
+			return
+		end
+		print(("BagTriage: %d notes"):format(#ns.db.notes))
+		for i, n in ipairs(ns.db.notes) do
+			local tag = n.item and ("[" .. tostring(n.item.name or n.item.id) .. "]")
+			local about = tag and not n.text:find(tag, 1, true) and (tag .. " ") or ""
+			print(("  %d. %s%s"):format(i, about, n.text))
+		end
 	elseif cmd == "flags" then
 		local keys = {}
 		for key in pairs(ns.db.flags) do

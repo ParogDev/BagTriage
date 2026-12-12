@@ -279,6 +279,56 @@ function L.holder(characters, self, prof)
 	return nil
 end
 
+-- ---------------------------------------------------------------------------------------------------------
+-- Notes: free text the user writes in game for a later session with Claude. BagTriage only stores them.
+-- ---------------------------------------------------------------------------------------------------------
+L.NOTE_MAX = 255
+
+-- Chat markup out, item links down to their [Name]: notes are read outside the game.
+function L.plainText(s)
+	s = s:gsub("|H.-|h(.-)|h", "%1")
+	s = s:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|cn[^:]*:", ""):gsub("|r", "")
+	s = s:gsub("|A.-|a", ""):gsub("|T.-|t", "")
+	return (s:gsub("^%s+", ""):gsub("%s+$", ""))
+end
+
+-- The first item link's itemID in a typed note (Shift-click an item into /bagtriage note), or nil.
+function L.noteItemID(s)
+	return tonumber(s:match("|Hitem:(%d+)"))
+end
+
+-- Appends a note; item is { id, name, group, action } or nil. Returns the note, or nil for empty text.
+function L.addNote(notes, text, item, char, at)
+	if type(text) ~= "string" then
+		return nil
+	end
+	text = L.plainText(text)
+	if text == "" then
+		return nil
+	end
+	if #text > L.NOTE_MAX then
+		-- cut on bytes, then drop a trailing lead byte and its partial UTF-8 tail
+		text = text:sub(1, L.NOTE_MAX):gsub("[\192-\255][\128-\191]*$", "")
+	end
+	local n = { text = text, char = char, at = at }
+	if item then
+		n.item = item
+	end
+	notes[#notes + 1] = n
+	return n
+end
+
+-- The notes about one item, oldest first.
+function L.notesFor(notes, itemID)
+	local out = {}
+	for _, n in ipairs(notes) do
+		if n.item and n.item.id == itemID then
+			out[#out + 1] = n
+		end
+	end
+	return out
+end
+
 -- The menu's tree from a flat list of TSM paths: { name, path, children = {} } nodes, sorted by name.
 function L.tree(paths)
 	local root = { children = {}, byName = {} }
