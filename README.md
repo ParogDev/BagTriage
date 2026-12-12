@@ -15,6 +15,10 @@ The tooltip says the same in words, with the group path.
 
 If TSM has an item in the wrong group, Alt+Right-click it in the bags and choose **TSM: wrong category...**, then the group it belongs in. The item gets a red `!` and the flag is saved in `BagTriageDB.flags`. Once TSM has the item in that group, the flag clears itself. BagTriage never changes TSM.
 
+## Notes
+
+To write something down for later (a wrong badge, a group that should change, an idea), Alt+Right-click the item and choose **Add a note for Claude...**, or type `/bagtriage note <text>`. Shift-click an item into that line to tie the note to it. A note saves the item's name, TSM group and badge with your text in `BagTriageDB.notes`, so it still makes sense when you read it outside the game. The file is written at the next `/reload` or logout. The item's tooltip shows its latest note. `/bagtriage notes` lists them all, and `/bagtriage notes clear` empties the list once you've dealt with them.
+
 ## Roles
 
 - `/bagtriage bank`: this character posts. It has no professions.

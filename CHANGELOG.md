@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.0
+
+- Notes: Alt+Right-click an item and choose **Add a note for Claude...**, or type `/bagtriage note <text>` (Shift-click an item into the line to tie the note to it). Each note keeps the item's name, TSM group and badge as BagTriage showed them, in `BagTriageDB.notes`. The tooltip and the menu show the latest note on an item. `/bagtriage notes` lists them; `/bagtriage notes clear` empties the list once they're handled. BagTriage acts on none of them.
+
 ## 0.2.0
 
 - Disenchant badge `D`: a weapon or armor piece whose TSM `dewins` source is at least 1c (disenchanting beats both the vendor and the auction house), or any item in the `To the enchanter` group, goes to the enchanter. The tooltip says `Disenchant: mail -> <enchanter>`, or `Disenchant` on the enchanter. The enchanter is the Enchanting crafter if one is set, else a character with Enchanting, else the Bank.
