@@ -28,12 +28,12 @@ end
 -- FrameXML and other addons' globals the generated list doesn't carry (it is built from the C API lists).
 for _, g in ipairs({
 	"DEFAULT_CHAT_FRAME", "UIParent", "MenuUtil", "TooltipDataProcessor", "Enum", "Baganator", "TSM_API",
-	"Constants",
+	"Constants", "StaticPopup_Show", "ACCEPT", "CANCEL",
 }) do
 	read_globals[#read_globals + 1] = g
 end
 
-globals = { "BagTriage", "BagTriageDB", "SLASH_BAGTRIAGE1", "SlashCmdList" }
+globals = { "BagTriage", "BagTriageDB", "SLASH_BAGTRIAGE1", "SlashCmdList", "StaticPopupDialogs" }
 
 files["tests/"] = { std = "+busted", globals = { "BagTriage", "BagTriageDB", "_G" } }
 exclude_files = { ".luacheckrc", ".release/" }

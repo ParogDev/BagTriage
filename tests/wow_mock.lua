@@ -56,6 +56,7 @@ function M.install()
 	M.widgets = {}
 	M.refreshes = 0
 	M.menus = {}
+	M.popups = {}
 	_G.CreateFrame = newFrame
 	_G.UIParent = widget()
 	_G.DEFAULT_CHAT_FRAME = {
@@ -64,6 +65,10 @@ function M.install()
 		end,
 	}
 	_G.SlashCmdList = {}
+	_G.StaticPopupDialogs = {}
+	_G.StaticPopup_Show = function(which, text1, _text2, data)
+		M.popups[#M.popups + 1] = { which = which, text1 = text1, data = data }
+	end
 	_G.WOW_PROJECT_ID = 18
 	_G.GetBuildInfo = function()
 		return "1.60.1", "70790", "Nov 4 2026", 16001
