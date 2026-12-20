@@ -21,7 +21,7 @@ To write something down for later (a wrong badge, a group that should change, an
 
 ## Habits
 
-BagTriage watches what you do with your items on each character and counts it: banked, mailed (and to whom), used, vendored, posted, crafted with, destroyed, disenchanted. A loss from your bags is named by what was open at the time (bank, vendor, auction house, trade, a profession window) or what just happened (a delete, a disenchant, a quest turn-in); with nothing open it counts as used. Mail counts once the send succeeds.
+BagTriage watches what you do with your items on each character and counts it: banked, mailed (and to whom), used, vendored, posted, crafted with, destroyed, disenchanted. A loss from your bags is named by what was open at the time (bank, vendor, auction house, trade, a profession window) or what just happened (a delete, a disenchant, a quest turn-in, equipping it). With nothing open, it counts as used only right after you cast something (drinking, eating, bandaging, applying a poison); a loss nothing explains is not counted. Mail counts once the send succeeds. In instances, where the client hides item details, counting starts over once they are readable again.
 
 Doing the same thing three times makes a habit. When your habit disagrees with what TSM does with the item, it gets a small yellow dot in the bottom-left corner, and the tooltip says so:
 

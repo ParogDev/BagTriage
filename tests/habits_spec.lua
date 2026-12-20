@@ -15,16 +15,24 @@ describe("habit logic", function()
 		return { n = n, q = {}, to = to }
 	end
 
-	it("names a bag loss by the marks first, then the open window, else use", function()
-		assert.equal("use", L.attribute({}, 10))
+	it("names a bag loss by the marks first, then the open window, then a cast", function()
+		-- nothing explains it (a drop, a guild bank deposit): not counted
+		assert.is_nil(L.attribute({}, 10))
+		assert.same({ "use", "cast" }, { L.attribute({ marks = { cast = 9 } }, 10) })
 		assert.equal("bank", L.attribute({ open = { bank = true } }, 10))
-		assert.equal("vendor", L.attribute({ open = { merchant = true } }, 10))
+		assert.equal("vendor", L.attribute({ open = { merchant = true }, marks = { cast = 9 } }, 10))
 		assert.equal("post", L.attribute({ open = { auction = true } }, 10))
 		assert.equal("craft", L.attribute({ open = { craft = true } }, 10))
 		assert.is_nil(L.attribute({ open = { mail = true } }, 10))
-		assert.equal("destroy", L.attribute({ open = { bank = true }, marks = { destroy = 9 } }, 10))
+		assert.same({ "destroy", "destroy" }, { L.attribute({ open = { bank = true }, marks = { destroy = 9 } }, 10) })
 		-- a mark older than MARK_SECONDS no longer counts
-		assert.equal("use", L.attribute({ marks = { destroy = 1 } }, 10))
+		assert.is_nil(L.attribute({ marks = { destroy = 1, cast = 1 } }, 10))
+	end)
+
+	it("keeps a window open a moment after it closes", function()
+		assert.equal("trade", L.attribute({ closed = { trade = 9 } }, 10))
+		assert.equal("craft", L.attribute({ closed = { craft = 9 }, marks = { cast = 9 } }, 10))
+		assert.is_nil(L.attribute({ closed = { trade = 1 } }, 10))
 	end)
 
 	it("counts only losses", function()
@@ -78,6 +86,11 @@ describe("habit logic", function()
 			isBank = isBank,
 		}))
 		assert.is_false(L.habitDiffers(nil, { kind = "post" }, {}))
+		-- no TSM group, no TSM action to disagree with
+		assert.is_false(L.habitDiffers(keep, { kind = "unknown" }, {}))
+		assert.is_false(L.habitDiffers({ kind = "sell" }, { kind = "unknown" }, {}))
+		-- banking yourself what TSM mails to the Bank character is a disagreement worth a dot
+		assert.is_true(L.habitDiffers({ kind = "bank" }, { kind = "mail", to = L.BANK }, { role = "character" }))
 	end)
 
 	it("says what you did in a fixed order", function()
@@ -117,6 +130,12 @@ describe("habit recorder", function()
 		M.fire("BAG_UPDATE_DELAYED")
 	end
 
+	-- drinks: the client fires the cast, then the bag update
+	local function drink(slot, n)
+		M.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "cast-guid", 441)
+		setCount(slot, n)
+	end
+
 	local function dot(id)
 		return M.widgets.bagtriage_habit.onUpdate(M.widget(), { itemID = id, itemLink = "i:" .. id, quality = 1 })
 	end
@@ -127,11 +146,14 @@ describe("habit recorder", function()
 	end)
 
 	it("records a potion drunk with nothing open as use, and dots it after three", function()
-		setCount(1, 4)
-		setCount(1, 3)
+		drink(1, 4)
+		drink(1, 3)
 		assert.equal(2, mine()["i:118"].n.use)
 		assert.is_false(dot(POTION))
+		-- a loss with no cast and no window (dropped) is not a use, and the cast mark was used up
 		setCount(1, 2)
+		assert.equal(2, mine()["i:118"].n.use)
+		drink(1, 1)
 		assert.equal(3, mine()["i:118"].n.use)
 		-- Consumables with a post price: TSM mails it to the bank, you drink it
 		assert.is_true(dot(POTION))
@@ -160,8 +182,36 @@ describe("habit recorder", function()
 		M.fire("PLAYER_INTERACTION_MANAGER_FRAME_SHOW", 8)
 		setCount(1, 4)
 		M.fire("PLAYER_INTERACTION_MANAGER_FRAME_HIDE", 8)
-		setCount(1, 3)
+		M.clock = M.clock + 10
+		drink(1, 3)
 		assert.same({ bank = 1, use = 1 }, mine()["i:118"].n)
+	end)
+
+	it("counts a trade whose bag update lands after TRADE_CLOSED", function()
+		M.fire("TRADE_SHOW")
+		M.fire("TRADE_CLOSED")
+		setCount(2, 10)
+		assert.same({ trade = 1 }, mine()["i:2318"].n)
+	end)
+
+	it("records a send answered after the mailbox closed", function()
+		M.fire("MAIL_SHOW")
+		M.sendItems[1] = { HIDE, 20 }
+		M.call("SendMail", "Leman Foo", "subject", "")
+		M.fire("MAIL_CLOSED")
+		M.fire("MAIL_SEND_SUCCESS")
+		assert.same({ mail = 1 }, mine()["i:2318"].n)
+	end)
+
+	it("drops a send nobody answered before pairing the next one", function()
+		M.sendItems[1] = { POTION, 1 }
+		M.call("SendMail", "Old Send", "s", "")
+		M.clock = M.clock + 60
+		M.sendItems[1] = { HIDE, 20 }
+		M.call("SendMail", "Leman Foo", "s", "")
+		M.fire("MAIL_SEND_SUCCESS")
+		assert.is_nil(mine()["i:118"])
+		assert.same({ ["Leman Foo"] = 1 }, mine()["i:2318"].to)
 	end)
 
 	it("records mail at MAIL_SEND_SUCCESS with the recipient, not the attachment", function()
@@ -190,9 +240,20 @@ describe("habit recorder", function()
 		setCount(1, 4)
 		assert.equal(1, mine()["i:118"].n.destroy)
 		M.clock = M.clock + 10
-		M.equippable[SWORD] = true
+		M.fire("PLAYER_EQUIPMENT_CHANGED", 16, false)
 		setCount(3, 0)
 		assert.equal(1, mine()["i:9999"].n.equip)
+		-- the equip mark was used up: a potion drunk right after is a use, not an equip
+		drink(1, 3)
+		assert.equal(1, mine()["i:118"].n.use)
+	end)
+
+	it("ignores the login burst of equipment events", function()
+		M = mock.install()
+		M.bags[0] = { { POTION, 5 } }
+		ns = M.loadAddon(".", nil)
+		M.fire("PLAYER_EQUIPMENT_CHANGED", 1, false)
+		assert.is_nil(ns.marks.equip)
 	end)
 
 	it("waits while a split stack is on the cursor", function()
@@ -206,22 +267,26 @@ describe("habit recorder", function()
 		assert.is_nil(mine() and mine()["i:2318"])
 	end)
 
-	it("skips a scan with a secret and keeps the old baseline", function()
+	it("starts a new baseline after a scan with a secret", function()
 		_G.issecretvalue = function(v)
 			return v == HIDE
 		end
-		setCount(1, 4)
+		drink(1, 4)
 		assert.is_nil(mine())
 		assert.equal(1, ns.counters.habitSecretSkips)
 		_G.issecretvalue = function()
 			return false
 		end
+		-- the loss behind the secret is not pinned on the vendor that opens next
+		M.fire("MERCHANT_SHOW")
 		M.fire("BAG_UPDATE_DELAYED")
-		assert.equal(1, mine()["i:118"].n.use)
+		assert.is_nil(mine())
+		setCount(1, 3)
+		assert.equal(1, mine()["i:118"].n.vendor)
 	end)
 
 	it("reports habits in the selftest", function()
-		setCount(1, 4)
+		drink(1, 4)
 		local st = ns.selftest.snapshot("test")
 		assert.equal(1, st.habits.items)
 		assert.equal(0, st.habits.habits)

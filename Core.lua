@@ -306,7 +306,18 @@ end
 -- happened (L.attribute). Mail is recorded from the SendMail hook at MAIL_SEND_SUCCESS, with the recipient.
 -- ---------------------------------------------------------------------------------------------------------
 ns.open = {} -- window -> true while it is open: bank, merchant, auction, mail, trade, craft
-ns.marks = {} -- action -> GetTime() of the last delete, equip, quest turn-in, disenchant
+ns.marks = {} -- action -> GetTime() of the last delete, equip, quest turn-in, disenchant, player cast
+ns.closed = {} -- window -> GetTime() it closed (L.attribute keeps it open a little longer)
+
+function ns.setOpen(window, isOpen)
+	if isOpen then
+		ns.open[window] = true
+		ns.closed[window] = nil
+	elseif ns.open[window] then
+		ns.open[window] = nil
+		ns.closed[window] = GetTime()
+	end
+end
 ns.pendingMail = {} -- { to, items = { { id, q } } } per SendMail call, oldest first
 ns.lastHabit = nil -- the last recorded action, for the selftest
 
@@ -376,7 +387,10 @@ function ns.scanBags()
 	local counts = ns.bagCounts()
 	ns.counters.habitScans = ns.counters.habitScans + 1
 	if not counts then
+		-- what happens behind the secret is unknown: the next readable scan starts a new baseline rather than
+		-- pinning everything lost meanwhile on whatever window is open then
 		ns.counters.habitSecretSkips = ns.counters.habitSecretSkips + 1
+		ns.bagBase = nil
 		return
 	end
 	local old = ns.bagBase
@@ -384,11 +398,18 @@ function ns.scanBags()
 	if not old then
 		return
 	end
-	local action = L.attribute({ open = ns.open, marks = ns.marks }, GetTime())
+	local losses = L.losses(old, counts)
+	if next(losses) == nil then
+		return
+	end
+	local action, mark = L.attribute({ open = ns.open, closed = ns.closed, marks = ns.marks }, GetTime())
+	if mark then
+		ns.marks[mark] = nil
+	end
 	if not action then
 		return
 	end
-	for id, lost in pairs(L.losses(old, counts)) do
+	for id, lost in pairs(losses) do
 		-- gear that leaves the bags with nothing open was put on (PLAYER_EQUIPMENT_CHANGED may come after)
 		local a = action
 		if a == "use" and C_Item.IsEquippableItem and C_Item.IsEquippableItem(id) then
@@ -408,10 +429,19 @@ function ns.onSendMail(to)
 		end
 	end
 	-- queued even when empty: MAIL_SEND_SUCCESS and MAIL_FAILED answer every send in order
-	ns.pendingMail[#ns.pendingMail + 1] = { to = not isSecret(to) and tostring(to or "") or "", items = items }
+	ns.pendingMail[#ns.pendingMail + 1] =
+		{ to = not isSecret(to) and tostring(to or "") or "", items = items, at = GetTime() }
 end
 
+-- A send answered later than this is not answered: its entry is dropped, so a stray MAIL_FAILED or a lost
+-- answer cannot pair later sends with the wrong items. The queue outlives MAIL_CLOSED.
+local MAIL_ANSWER_SECONDS = 30
+
 function ns.onMailResult(ok)
+	local now = GetTime()
+	while ns.pendingMail[1] and now - ns.pendingMail[1].at > MAIL_ANSWER_SECONDS do
+		table.remove(ns.pendingMail, 1)
+	end
 	local m = table.remove(ns.pendingMail, 1)
 	if not m then
 		return
@@ -462,16 +492,13 @@ end
 function ns.onHabitEvent(event, ...)
 	local o = OPEN_EVENTS[event]
 	if o then
-		ns.open[o[1]] = o[2] or nil
-		if event == "MAIL_CLOSED" then
-			ns.pendingMail = {}
-		end
+		ns.setOpen(o[1], o[2])
 		return
 	end
 	if event == "PLAYER_INTERACTION_MANAGER_FRAME_SHOW" or event == "PLAYER_INTERACTION_MANAGER_FRAME_HIDE" then
 		local w = interactionWindow(...)
 		if w then
-			ns.open[w] = event == "PLAYER_INTERACTION_MANAGER_FRAME_SHOW" or nil
+			ns.setOpen(w, event == "PLAYER_INTERACTION_MANAGER_FRAME_SHOW")
 		end
 	elseif event == "BAG_UPDATE_DELAYED" then
 		ns.scanBags()
@@ -480,13 +507,21 @@ function ns.onHabitEvent(event, ...)
 			ns.scanBags()
 		end
 	elseif event == "PLAYER_EQUIPMENT_CHANGED" then
-		ns.marks.equip = GetTime()
+		-- the login burst fires before any baseline: no loss can follow from it
+		if ns.bagBase then
+			ns.marks.equip = GetTime()
+		end
 	elseif event == "QUEST_TURNED_IN" then
 		ns.marks.quest = GetTime()
 	elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
 		local unit, _, spellID = ...
-		if unit == "player" and not isSecret(spellID) and spellID == DISENCHANT_SPELL then
-			ns.marks.disenchant = GetTime()
+		if unit == "player" then
+			if not isSecret(spellID) and spellID == DISENCHANT_SPELL then
+				ns.marks.disenchant = GetTime()
+			else
+				-- drinking, eating, bandaging, applying a poison: a use is a cast
+				ns.marks.cast = GetTime()
+			end
 		end
 	elseif event == "MAIL_SEND_SUCCESS" then
 		ns.onMailResult(true)

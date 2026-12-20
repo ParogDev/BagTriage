@@ -386,30 +386,43 @@ end
 -- The action behind a bag loss. ctx.marks: action -> GetTime() of the mark; ctx.open: window -> true.
 -- nil while the mailbox is open: the SendMail hook records mail at MAIL_SEND_SUCCESS, an attachment alone is
 -- not a send.
+-- Returns the action and the mark it used up (the caller clears that mark), or nil for a loss nothing explains.
+-- ctx.closed: window -> GetTime() it closed; a window counts as open for MARK_SECONDS after, because the bag
+-- update of a trade or a last craft lands after TRADE_CLOSED / TRADE_SKILL_CLOSE. "use" needs a player cast
+-- (ctx.marks.cast): a potion, food, a bandage. A loss with no cast and no window (a drop, a guild bank deposit)
+-- is not counted.
 function L.attribute(ctx, now)
 	local marks = ctx.marks or {}
+	local function fresh(t)
+		return t and now - t >= 0 and now - t <= L.MARK_SECONDS
+	end
 	for _, a in ipairs({ "destroy", "disenchant", "equip", "quest" }) do
-		local t = marks[a]
-		if t and now - t <= L.MARK_SECONDS then
-			return a
+		if fresh(marks[a]) then
+			return a, a
 		end
 	end
-	local open = ctx.open or {}
-	if open.mail then
+	local open, closed = ctx.open or {}, ctx.closed or {}
+	local function isOpen(w)
+		return open[w] or fresh(closed[w])
+	end
+	if isOpen("mail") then
 		return nil
 	end
-	if open.auction then
+	if isOpen("auction") then
 		return "post"
-	elseif open.merchant then
+	elseif isOpen("merchant") then
 		return "vendor"
-	elseif open.bank then
+	elseif isOpen("bank") then
 		return "bank"
-	elseif open.trade then
+	elseif isOpen("trade") then
 		return "trade"
-	elseif open.craft then
+	elseif isOpen("craft") then
 		return "craft"
 	end
-	return "use"
+	if fresh(marks.cast) then
+		return "use", "cast"
+	end
+	return nil
 end
 
 -- Adds one occasion of `action` (qty items) to an item's record. Returns the record.
@@ -475,6 +488,10 @@ function L.habitDiffers(h, tsm, info)
 	end
 	info = info or {}
 	local k = tsm.kind
+	-- an item in no TSM group has no TSM action to disagree with: the "?" badge already says so
+	if k == "unknown" then
+		return false
+	end
 	if h.kind == "keep" then
 		return k ~= "keep" and k ~= "bank"
 	elseif h.kind == "bank" then
