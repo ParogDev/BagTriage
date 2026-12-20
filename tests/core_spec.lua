@@ -304,7 +304,7 @@ describe("BagTriage", function()
 		badge(2318)
 		BagTriageDB.flags["i:1"] = { want = "A", from = "", role = "bank", at = 1 }
 		local st = ns.selftest.snapshot("test")
-		assert.equal("0.3.0", st.version)
+		assert.equal("0.4.0", st.version)
 		assert.equal(1, st.notes)
 		assert.equal(0, st.disenchant.recorded)
 		assert.is_true(st.tsm.found)

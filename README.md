@@ -19,6 +19,19 @@ If TSM has an item in the wrong group, Alt+Right-click it in the bags and choose
 
 To write something down for later (a wrong badge, a group that should change, an idea), Alt+Right-click the item and choose **Add a note for Claude...**, or type `/bagtriage note <text>`. Shift-click an item into that line to tie the note to it. A note saves the item's name, TSM group and badge with your text in `BagTriageDB.notes`, so it still makes sense when you read it outside the game. The file is written at the next `/reload` or logout. The item's tooltip shows its latest note. `/bagtriage notes` lists them all, and `/bagtriage notes clear` empties the list once you've dealt with them.
 
+## Habits
+
+BagTriage watches what you do with your items on each character and counts it: banked, mailed (and to whom), used, vendored, posted, crafted with, destroyed, disenchanted. A loss from your bags is named by what was open at the time (bank, vendor, auction house, trade, a profession window) or what just happened (a delete, a disenchant, a quest turn-in); with nothing open it counts as used. Mail counts once the send succeeds.
+
+Doing the same thing three times makes a habit. When your habit disagrees with what TSM does with the item, it gets a small yellow dot in the bottom-left corner, and the tooltip says so:
+
+```
+You: used 4, banked 1
+Your habit: Keep. TSM says Mail -> Bank.
+```
+
+`/bagtriage habits` lists every such item on this character. BagTriage never changes TSM. The counts are saved in `BagTriageDB.habits` at the next `/reload` or logout, for a tool outside the game to turn into TSM changes you review. If you don't see the dot, check Baganator's Customise > Icons for "BagTriage: habit differs from TSM".
+
 ## Roles
 
 - `/bagtriage bank`: this character posts. It has no professions.
