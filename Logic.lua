@@ -329,6 +329,223 @@ function L.notesFor(notes, itemID)
 	return out
 end
 
+-- ---------------------------------------------------------------------------------------------------------
+-- Habits: what the player really does with an item, per character. Core.lua diffs the bag counts and names
+-- the action from the context (which window is open, what just happened); this part counts and judges.
+-- BagTriageDB.habits["<Full Name>-<realm>"]["i:<itemID>"] = { n = { action = events }, q = { action = qty },
+-- at = time of the last, to = { recipient = mails } }. tools/tsm/habits.py in the scaffolding reads this.
+-- ---------------------------------------------------------------------------------------------------------
+-- An action needs this many separate occasions before it counts as a habit (the user's rule: "used 3+ times
+-- = Keep", the same bar for the rest).
+L.HABIT_MIN = 3
+-- A timed mark (delete, equip, quest turn-in, disenchant) names the next bag loss within this many seconds.
+L.MARK_SECONDS = 3
+
+L.ACTION_WORDS = {
+	bank = "banked",
+	mail = "mailed",
+	use = "used",
+	vendor = "vendored",
+	post = "posted",
+	trade = "traded",
+	destroy = "destroyed",
+	disenchant = "disenchanted",
+	craft = "crafted with",
+	quest = "turned in",
+	equip = "equipped",
+}
+L.ACTION_ORDER =
+	{ "use", "craft", "bank", "mail", "post", "vendor", "destroy", "disenchant", "trade", "quest", "equip" }
+
+-- action -> the badge kind it argues for; trade, quest and equip argue for nothing
+local HABIT_KIND = {
+	use = "keep",
+	craft = "bank",
+	bank = "bank",
+	mail = "mail",
+	post = "post",
+	vendor = "sell",
+	destroy = "sell",
+	disenchant = "disenchant",
+}
+-- tie-break between kinds with the same count: the safer verdict first (never sell what you use)
+local KIND_ORDER = { "keep", "bank", "mail", "post", "disenchant", "sell" }
+
+-- itemID -> how many fewer the bags hold now than before. Gains are not habits.
+function L.losses(old, new)
+	local out = {}
+	for id, was in pairs(old or {}) do
+		local now = new[id] or 0
+		if now < was then
+			out[id] = was - now
+		end
+	end
+	return out
+end
+
+-- The action behind a bag loss. ctx.marks: action -> GetTime() of the mark; ctx.open: window -> true.
+-- nil while the mailbox is open: the SendMail hook records mail at MAIL_SEND_SUCCESS, an attachment alone is
+-- not a send.
+-- Returns the action and the mark it used up (the caller clears that mark), or nil for a loss nothing explains.
+-- ctx.closed: window -> GetTime() it closed; a window counts as open for MARK_SECONDS after, because the bag
+-- update of a trade or a last craft lands after TRADE_CLOSED / TRADE_SKILL_CLOSE. "use" needs a player cast
+-- (ctx.marks.cast): a potion, food, a bandage. A loss with no cast and no window (a drop, a guild bank deposit)
+-- is not counted.
+function L.attribute(ctx, now)
+	local marks = ctx.marks or {}
+	local function fresh(t)
+		return t and now - t >= 0 and now - t <= L.MARK_SECONDS
+	end
+	for _, a in ipairs({ "destroy", "disenchant", "equip", "quest" }) do
+		if fresh(marks[a]) then
+			return a, a
+		end
+	end
+	local open, closed = ctx.open or {}, ctx.closed or {}
+	local function isOpen(w)
+		return open[w] or fresh(closed[w])
+	end
+	if isOpen("mail") then
+		return nil
+	end
+	if isOpen("auction") then
+		return "post"
+	elseif isOpen("merchant") then
+		return "vendor"
+	elseif isOpen("bank") then
+		return "bank"
+	elseif isOpen("trade") then
+		return "trade"
+	elseif isOpen("craft") then
+		return "craft"
+	end
+	if fresh(marks.cast) then
+		return "use", "cast"
+	end
+	return nil
+end
+
+-- Adds one occasion of `action` (qty items) to an item's record. Returns the record.
+function L.record(habits, key, action, qty, now, to)
+	local r = habits[key]
+	if type(r) ~= "table" then
+		r = { n = {}, q = {} }
+		habits[key] = r
+	end
+	r.n = r.n or {}
+	r.q = r.q or {}
+	r.n[action] = (r.n[action] or 0) + 1
+	r.q[action] = (r.q[action] or 0) + (tonumber(qty) or 1)
+	r.at = now
+	if to and to ~= "" then
+		r.to = r.to or {}
+		r.to[to] = (r.to[to] or 0) + 1
+	end
+	return r
+end
+
+-- The recipient mailed most often (sorted by name on a tie, so the answer is stable).
+local function topRecipient(to)
+	local best, bestN
+	for name, n in pairs(to or {}) do
+		if not bestN or n > bestN or (n == bestN and name < best) then
+			best, bestN = name, n
+		end
+	end
+	return best
+end
+
+-- The habit a record shows: { kind, n, to } for the kind with the most occasions once it reaches HABIT_MIN,
+-- or nil. Vendor and destroy add up to sell, bank and craft to bank.
+function L.habit(rec)
+	if type(rec) ~= "table" or type(rec.n) ~= "table" then
+		return nil
+	end
+	local sums = {}
+	for action, n in pairs(rec.n) do
+		local kind = HABIT_KIND[action]
+		if kind then
+			sums[kind] = (sums[kind] or 0) + n
+		end
+	end
+	local best, bestN
+	for _, kind in ipairs(KIND_ORDER) do
+		local n = sums[kind] or 0
+		if n >= L.HABIT_MIN and (not bestN or n > bestN) then
+			best, bestN = kind, n
+		end
+	end
+	if not best then
+		return nil
+	end
+	return { kind = best, n = bestN, to = best == "mail" and topRecipient(rec.to) or nil }
+end
+
+-- Whether a habit disagrees with what TSM does (an L.decide result). info: role, isBank(name) -> bool.
+function L.habitDiffers(h, tsm, info)
+	if not h or not tsm then
+		return false
+	end
+	info = info or {}
+	local k = tsm.kind
+	-- an item in no TSM group has no TSM action to disagree with: the "?" badge already says so
+	if k == "unknown" then
+		return false
+	end
+	if h.kind == "keep" then
+		return k ~= "keep" and k ~= "bank"
+	elseif h.kind == "bank" then
+		-- the Bank character stores what it will post later: that is staging, not a disagreement
+		if info.role == "bank" and k == "post" then
+			return false
+		end
+		return k ~= "keep" and k ~= "bank"
+	elseif h.kind == "sell" then
+		return k ~= "sell"
+	elseif h.kind == "post" then
+		return not (k == "post" or (k == "mail" and tsm.to == L.BANK))
+	elseif h.kind == "disenchant" then
+		return k ~= "disenchant"
+	elseif h.kind == "mail" then
+		if (k ~= "mail" and k ~= "disenchant") or not tsm.to or not h.to then
+			return true
+		end
+		if L.sameName(tsm.to, h.to) then
+			return false
+		end
+		return not (tsm.to == L.BANK and info.isBank and info.isBank(h.to))
+	end
+	return false
+end
+
+-- "You: used 4, banked 1", in a fixed order; nil for an empty record.
+function L.habitText(rec)
+	if type(rec) ~= "table" or type(rec.n) ~= "table" then
+		return nil
+	end
+	local parts = {}
+	for _, a in ipairs(L.ACTION_ORDER) do
+		local n = rec.n[a]
+		if n and n > 0 then
+			parts[#parts + 1] = ("%s %d"):format(L.ACTION_WORDS[a], n)
+		end
+	end
+	if #parts == 0 then
+		return nil
+	end
+	return "You: " .. table.concat(parts, ", ")
+end
+
+-- Whether a name is a character with the Bank role in BagTriageDB.characters.
+function L.isBankName(characters, name)
+	for key, c in pairs(characters or {}) do
+		if type(c) == "table" and c.role == "bank" and L.sameName(key, name) then
+			return true
+		end
+	end
+	return false
+end
+
 -- The menu's tree from a flat list of TSM paths: { name, path, children = {} } nodes, sorted by name.
 function L.tree(paths)
 	local root = { children = {}, byName = {} }

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.0
+
+- Habits: BagTriage records what you actually do with each item on each character: bank it, mail it (and to whom), use it, vendor it, post it, craft with it, destroy it, disenchant it, trade it, turn it in, equip it. Saved in `BagTriageDB.habits`.
+- Three or more times doing the same thing makes a habit. When the habit disagrees with what TSM does (you drink a potion TSM would mail to the bank), the item gets a small yellow dot in the bottom-left corner. The tooltip shows `You: used 4, banked 1` and `Your habit: Keep. TSM says Mail -> Bank.`
+- `/bagtriage habits` lists the items where your habit and TSM disagree.
+- BagTriage still never changes TSM: the scaffolding's `tools/tsm/habits.py` turns the list into a TSM change batch to review.
+
 ## 0.3.0
 
 - Notes: Alt+Right-click an item and choose **Add a note for Claude...**, or type `/bagtriage note <text>` (Shift-click an item into the line to tie the note to it). Each note keeps the item's name, TSM group and badge as BagTriage showed them, in `BagTriageDB.notes`. The tooltip and the menu show the latest note on an item. `/bagtriage notes` lists them; `/bagtriage notes clear` empties the list once they're handled. BagTriage acts on none of them.

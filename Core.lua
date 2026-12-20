@@ -6,14 +6,18 @@ BagTriage = ns
 
 local L, G = ns.Logic, ns.Groups
 
-ns.VERSION = "0.3.0"
+ns.VERSION = "0.4.0"
 local DB_SCHEMA = 2
 -- item classes a disenchant can apply to (Enum.ItemClass Weapon, Armor)
 local DE_CLASSES = { [2] = true, [4] = true }
 local CACHE_SECONDS = 15
-local BADGE_WIDGET, FLAG_WIDGET = "bagtriage", "bagtriage_flag"
+local BADGE_WIDGET, FLAG_WIDGET, HABIT_WIDGET = "bagtriage", "bagtriage_flag", "bagtriage_habit"
 local FLAG_COLOR = { 1.00, 0.20, 0.20 }
 local NOTE_COLOR = { 1.00, 0.82, 0.00 }
+local HABIT_COLOR = { 1.00, 0.85, 0.10 }
+local HABIT_TEXT_COLOR = { 0.80, 0.80, 0.65 }
+-- the Disenchant spell
+local DISENCHANT_SPELL = 13262
 
 local function isSecret(v)
 	return issecretvalue ~= nil and issecretvalue(v)
@@ -25,7 +29,19 @@ end
 
 local selftest = {}
 ns.selftest = selftest
-ns.counters = { flagsCleared = 0, flagsSet = 0, menus = 0, hooked = 0, tsmErrors = 0, notesAdded = 0 }
+ns.counters = {
+	flagsCleared = 0,
+	flagsSet = 0,
+	menus = 0,
+	hooked = 0,
+	tsmErrors = 0,
+	notesAdded = 0,
+	habitEvents = 0,
+	habitScans = 0,
+	habitSecretSkips = 0,
+	mailsSent = 0,
+	mailsFailed = 0,
+}
 ns.seen = {} -- itemID -> kind, for the badge count
 ns.recent = {} -- the last decisions, for the selftest
 
@@ -57,6 +73,9 @@ function ns.initDB(saved)
 	-- { text, char, at, item = { id, name, group, action } }: notes for a later session with Claude, oldest
 	-- first. Only the user adds them (Alt+Right-click > Add a note, /bagtriage note) and clears them.
 	db.notes = type(db.notes) == "table" and db.notes or {}
+	-- "<Full Name>-<realm>" -> "i:<itemID>" -> { n, q, at, to }: what the player did with the item (L.record).
+	-- tools/tsm/habits.py in the scaffolding reads this shape; keep it exactly.
+	db.habits = type(db.habits) == "table" and db.habits or {}
 	if (tonumber(db.schema) or 1) < DB_SCHEMA then
 		-- schema 1 keyed characters by UnitName's first name only, so every "First Surname" character of the
 		-- account shared one entry and one role. Each character re-registers at its next login.
@@ -283,6 +302,263 @@ function ns.refresh()
 end
 
 -- ---------------------------------------------------------------------------------------------------------
+-- Habits: the bags are counted after every change, and a loss is named by what is open or what just
+-- happened (L.attribute). Mail is recorded from the SendMail hook at MAIL_SEND_SUCCESS, with the recipient.
+-- ---------------------------------------------------------------------------------------------------------
+ns.open = {} -- window -> true while it is open: bank, merchant, auction, mail, trade, craft
+ns.marks = {} -- action -> GetTime() of the last delete, equip, quest turn-in, disenchant, player cast
+ns.closed = {} -- window -> GetTime() it closed (L.attribute keeps it open a little longer)
+
+function ns.setOpen(window, isOpen)
+	if isOpen then
+		ns.open[window] = true
+		ns.closed[window] = nil
+	elseif ns.open[window] then
+		ns.open[window] = nil
+		ns.closed[window] = GetTime()
+	end
+end
+ns.pendingMail = {} -- { to, items = { { id, q } } } per SendMail call, oldest first
+ns.lastHabit = nil -- the last recorded action, for the selftest
+
+-- bags 0..4 plus the reagent bag when the client has one; never the bank
+local function lastBag()
+	local c = Constants and Constants.InventoryConstants
+	if c and type(c.NumBagSlots) == "number" then
+		return c.NumBagSlots + (tonumber(c.NumReagentBagSlots) or 0)
+	end
+	return 4
+end
+
+-- itemID -> count in the carried bags, or nil when the client hands over a secret (the scan is then skipped
+-- and the old counts stay the baseline).
+function ns.bagCounts()
+	local counts = {}
+	for bag = 0, lastBag() do
+		local slots = C_Container.GetContainerNumSlots(bag)
+		if isSecret(slots) then
+			return nil
+		end
+		for slot = 1, tonumber(slots) or 0 do
+			local info = C_Container.GetContainerItemInfo(bag, slot)
+			if info then
+				local id, n = info.itemID, info.stackCount
+				if isSecret(id) or isSecret(n) then
+					return nil
+				end
+				if type(id) == "number" then
+					counts[id] = (counts[id] or 0) + (tonumber(n) or 1)
+				end
+			end
+		end
+	end
+	return counts
+end
+
+function ns.habitsFor(key)
+	local h = ns.db.habits[key]
+	if type(h) ~= "table" then
+		h = {}
+		ns.db.habits[key] = h
+	end
+	return h
+end
+
+-- Records one occasion; redraws the bags when the item's habit changed.
+function ns.recordHabit(itemID, action, qty, to)
+	local _, key = ns.me()
+	local habits = ns.habitsFor(key)
+	local ikey = L.flagKey(itemID)
+	local before = L.habit(habits[ikey])
+	local rec = L.record(habits, ikey, action, qty, time(), to)
+	local after = L.habit(rec)
+	ns.counters.habitEvents = ns.counters.habitEvents + 1
+	ns.lastHabit = { id = itemID, action = action, qty = qty, at = date("%Y-%m-%d %H:%M:%S") }
+	if (before and before.kind) ~= (after and after.kind) or (before and before.to) ~= (after and after.to) then
+		ns.refresh()
+	end
+end
+
+function ns.scanBags()
+	-- a split stack on the cursor already left its slot: wait until it lands (CURSOR_CHANGED rescans)
+	if CursorHasItem and CursorHasItem() then
+		return
+	end
+	local counts = ns.bagCounts()
+	ns.counters.habitScans = ns.counters.habitScans + 1
+	if not counts then
+		-- what happens behind the secret is unknown: the next readable scan starts a new baseline rather than
+		-- pinning everything lost meanwhile on whatever window is open then
+		ns.counters.habitSecretSkips = ns.counters.habitSecretSkips + 1
+		ns.bagBase = nil
+		return
+	end
+	local old = ns.bagBase
+	ns.bagBase = counts
+	if not old then
+		return
+	end
+	local losses = L.losses(old, counts)
+	if next(losses) == nil then
+		return
+	end
+	local action, mark = L.attribute({ open = ns.open, closed = ns.closed, marks = ns.marks }, GetTime())
+	if mark then
+		ns.marks[mark] = nil
+	end
+	if not action then
+		return
+	end
+	for id, lost in pairs(losses) do
+		-- gear that leaves the bags with nothing open was put on (PLAYER_EQUIPMENT_CHANGED may come after)
+		local a = action
+		if a == "use" and C_Item.IsEquippableItem and C_Item.IsEquippableItem(id) then
+			a = "equip"
+		end
+		ns.recordHabit(id, a, lost)
+	end
+end
+
+-- hooksecurefunc("SendMail"): runs after the call, while the attachments are still on the send form.
+function ns.onSendMail(to)
+	local items = {}
+	for i = 1, ATTACHMENTS_MAX_SEND or 12 do
+		local _, id, _, count = GetSendMailItem(i)
+		if type(id) == "number" and not isSecret(id) then
+			items[#items + 1] = { id = id, q = tonumber(count) or 1 }
+		end
+	end
+	-- queued even when empty: MAIL_SEND_SUCCESS and MAIL_FAILED answer every send in order
+	ns.pendingMail[#ns.pendingMail + 1] =
+		{ to = not isSecret(to) and tostring(to or "") or "", items = items, at = GetTime() }
+end
+
+-- A send answered later than this is not answered: its entry is dropped, so a stray MAIL_FAILED or a lost
+-- answer cannot pair later sends with the wrong items. The queue outlives MAIL_CLOSED.
+local MAIL_ANSWER_SECONDS = 30
+
+function ns.onMailResult(ok)
+	local now = GetTime()
+	while ns.pendingMail[1] and now - ns.pendingMail[1].at > MAIL_ANSWER_SECONDS do
+		table.remove(ns.pendingMail, 1)
+	end
+	local m = table.remove(ns.pendingMail, 1)
+	if not m then
+		return
+	end
+	if not ok then
+		ns.counters.mailsFailed = ns.counters.mailsFailed + 1
+		return
+	end
+	ns.counters.mailsSent = ns.counters.mailsSent + 1
+	for _, it in ipairs(m.items) do
+		ns.recordHabit(it.id, "mail", it.q, m.to)
+	end
+end
+
+local OPEN_EVENTS = {
+	BANKFRAME_OPENED = { "bank", true },
+	BANKFRAME_CLOSED = { "bank", false },
+	MERCHANT_SHOW = { "merchant", true },
+	MERCHANT_CLOSED = { "merchant", false },
+	AUCTION_HOUSE_SHOW = { "auction", true },
+	AUCTION_HOUSE_CLOSED = { "auction", false },
+	MAIL_SHOW = { "mail", true },
+	MAIL_CLOSED = { "mail", false },
+	TRADE_SHOW = { "trade", true },
+	TRADE_CLOSED = { "trade", false },
+	TRADE_SKILL_SHOW = { "craft", true },
+	TRADE_SKILL_CLOSE = { "craft", false },
+}
+ns.OPEN_EVENTS = OPEN_EVENTS
+
+-- Enum.PlayerInteractionType -> window, for clients that announce the windows through the interaction manager
+local function interactionWindow(kind)
+	local t = Enum and Enum.PlayerInteractionType
+	if not t or type(kind) ~= "number" then
+		return nil
+	end
+	local map = {
+		[t.Banker or -1] = "bank",
+		[t.Merchant or -1] = "merchant",
+		[t.Auctioneer or -1] = "auction",
+		[t.MailInfo or -1] = "mail",
+		[t.TradePartner or -1] = "trade",
+	}
+	return map[kind]
+end
+
+-- The pending mail queue and the open windows end with the session, so a /reload starts clean.
+function ns.onHabitEvent(event, ...)
+	local o = OPEN_EVENTS[event]
+	if o then
+		ns.setOpen(o[1], o[2])
+		return
+	end
+	if event == "PLAYER_INTERACTION_MANAGER_FRAME_SHOW" or event == "PLAYER_INTERACTION_MANAGER_FRAME_HIDE" then
+		local w = interactionWindow(...)
+		if w then
+			ns.setOpen(w, event == "PLAYER_INTERACTION_MANAGER_FRAME_SHOW")
+		end
+	elseif event == "BAG_UPDATE_DELAYED" then
+		ns.scanBags()
+	elseif event == "CURSOR_CHANGED" then
+		if not (CursorHasItem and CursorHasItem()) then
+			ns.scanBags()
+		end
+	elseif event == "PLAYER_EQUIPMENT_CHANGED" then
+		-- the login burst fires before any baseline: no loss can follow from it
+		if ns.bagBase then
+			ns.marks.equip = GetTime()
+		end
+	elseif event == "QUEST_TURNED_IN" then
+		ns.marks.quest = GetTime()
+	elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
+		local unit, _, spellID = ...
+		if unit == "player" then
+			if not isSecret(spellID) and spellID == DISENCHANT_SPELL then
+				ns.marks.disenchant = GetTime()
+			else
+				-- drinking, eating, bandaging, applying a poison: a use is a cast
+				ns.marks.cast = GetTime()
+			end
+		end
+	elseif event == "MAIL_SEND_SUCCESS" then
+		ns.onMailResult(true)
+	elseif event == "MAIL_FAILED" then
+		ns.onMailResult(false)
+	end
+end
+
+ns.HABIT_EVENTS = {
+	"BAG_UPDATE_DELAYED",
+	"CURSOR_CHANGED",
+	"PLAYER_EQUIPMENT_CHANGED",
+	"QUEST_TURNED_IN",
+	"MAIL_SEND_SUCCESS",
+	"MAIL_FAILED",
+	"PLAYER_INTERACTION_MANAGER_FRAME_SHOW",
+	"PLAYER_INTERACTION_MANAGER_FRAME_HIDE",
+}
+for event in pairs(OPEN_EVENTS) do
+	ns.HABIT_EVENTS[#ns.HABIT_EVENTS + 1] = event
+end
+
+-- This character's record for an item, its habit, and whether the habit disagrees with TSM's action.
+function ns.habitOf(itemID, action)
+	local _, key = ns.me()
+	local rec = (ns.db.habits[key] or {})[L.flagKey(itemID)]
+	local h = L.habit(rec)
+	local differs = L.habitDiffers(h, action, {
+		role = ns.role(),
+		isBank = function(name)
+			return L.isBankName(ns.db.characters, name)
+		end,
+	})
+	return rec, h, differs
+end
+
+-- ---------------------------------------------------------------------------------------------------------
 -- The menu: Alt+Right-click on a Baganator item. Alt+Right is free: right-click alone uses the item, and no
 -- default modified click is bound to Alt+Right (Baganator's own Alt-click only highlights similar items).
 -- ---------------------------------------------------------------------------------------------------------
@@ -492,11 +768,41 @@ local function flagUpdate(text, details)
 	return true
 end
 
+-- The yellow dot: what you keep doing with the item is not what TSM does with it.
+local function habitInit(itemButton)
+	local dot = itemButton:CreateTexture(nil, "OVERLAY")
+	dot:SetColorTexture(HABIT_COLOR[1], HABIT_COLOR[2], HABIT_COLOR[3], 1)
+	dot:SetSize(6, 6)
+	return dot
+end
+
+local function habitUpdate(_, details)
+	local action = ns.evaluate(details.itemID, details.itemLink, details.quality)
+	if not action then
+		return false
+	end
+	local _, _, differs = ns.habitOf(details.itemID, action)
+	return differs == true
+end
+
 function ns.registerWidgets()
 	if not (Baganator and Baganator.API and Baganator.API.RegisterCornerWidget) then
 		ns.baganatorError = "Baganator.API.RegisterCornerWidget absent"
 		return false
 	end
+	local ok3 = guard(
+		"registerHabit",
+		Baganator.API.RegisterCornerWidget,
+		"BagTriage: habit differs from TSM",
+		HABIT_WIDGET,
+		function(t, d)
+			local ok, shown = pcall(habitUpdate, t, d)
+			return ok and shown or false
+		end,
+		habitInit,
+		{ corner = "bottom_left", priority = 1 }
+	)
+	ns.habitWidgetRegistered = ok3
 	local ok1 = guard(
 		"registerBadge",
 		Baganator.API.RegisterCornerWidget,
@@ -557,6 +863,21 @@ local function onTooltip(tooltip, data)
 	)
 	if flag then
 		tooltip:AddLine("Flagged: should be in " .. tostring(flag.want), FLAG_COLOR[1], FLAG_COLOR[2], FLAG_COLOR[3])
+	end
+	local rec, h, differs = ns.habitOf(data.id, action)
+	local said = L.habitText(rec)
+	if said then
+		tooltip:AddLine(said, HABIT_TEXT_COLOR[1], HABIT_TEXT_COLOR[2], HABIT_TEXT_COLOR[3], true)
+	end
+	if differs then
+		local mine = L.KINDS[h.kind].words .. (h.to and (" -> " .. h.to) or "")
+		tooltip:AddLine(
+			("Your habit: %s. TSM says %s."):format(mine, L.describe(action)),
+			HABIT_COLOR[1],
+			HABIT_COLOR[2],
+			HABIT_COLOR[3],
+			true
+		)
 	end
 	local notes = L.notesFor(ns.db.notes, data.id)
 	if #notes > 0 then
@@ -637,6 +958,27 @@ function selftest.snapshot(phase)
 			local surname = select(2, UnitName("player"))
 			return not isSecret(surname) and type(surname) == "string" and surname ~= ""
 		end)(),
+		habits = (function()
+			local _, key = ns.me()
+			local items, habits = 0, 0
+			for _, rec in pairs(ns.db.habits[key] or {}) do
+				items = items + 1
+				if L.habit(rec) then
+					habits = habits + 1
+				end
+			end
+			return {
+				items = items,
+				habits = habits,
+				characters = L.count(ns.db.habits),
+				widget = ns.habitWidgetRegistered == true,
+				widgetActive = widgetActive(HABIT_WIDGET),
+				baseline = ns.bagBase ~= nil,
+				open = ns.open,
+				pendingMail = #ns.pendingMail,
+				last = ns.lastHabit,
+			}
+		end)(),
 		counters = ns.counters,
 		recent = ns.recent,
 		lastError = selftest.lastError,
@@ -659,7 +1001,7 @@ function ns.statusLines()
 		("  Enchanter: %s."):format(tostring((ns.enchanter()) or "none known")),
 		("  %d notes for Claude."):format(#ns.db.notes),
 		"  /bagtriage bank | character | flags | crafter <profession> <name|none>.",
-		"  /bagtriage note <text> | notes | notes clear.",
+		"  /bagtriage note <text> | notes | notes clear | habits.",
 		"  Alt+Right-click an item in the bags to flag a wrong TSM group or add a note.",
 	}
 	return out
@@ -718,6 +1060,29 @@ SlashCmdList.BAGTRIAGE = function(msg)
 			local about = tag and not n.text:find(tag, 1, true) and (tag .. " ") or ""
 			print(("  %d. %s%s"):format(i, about, n.text))
 		end
+	elseif cmd == "habits" then
+		-- the items where what you do disagrees with TSM, on this character
+		local _, key = ns.me()
+		local lines = {}
+		for ikey, rec in pairs(ns.db.habits[key] or {}) do
+			local id = tonumber(ikey:match("^i:(%d+)"))
+			local action = id and ns.evaluate(id, nil, C_Item.GetItemQualityByID(id))
+			local _, h, differs = ns.habitOf(id, action)
+			if differs then
+				local name = C_Item.GetItemNameByID and C_Item.GetItemNameByID(id)
+				lines[#lines + 1] = ("  %s: %s, TSM says %s (%s)"):format(
+					type(name) == "string" and not isSecret(name) and name or ikey,
+					L.KINDS[h.kind].words .. (h.to and (" -> " .. h.to) or ""),
+					L.describe(action),
+					L.habitText(rec) or ""
+				)
+			end
+		end
+		table.sort(lines)
+		print(("BagTriage: %d items where your habit differs from TSM"):format(#lines))
+		for _, line in ipairs(lines) do
+			print(line)
+		end
 	elseif cmd == "flags" then
 		local keys = {}
 		for key in pairs(ns.db.flags) do
@@ -756,7 +1121,23 @@ frame:RegisterEvent("PLAYER_LOGIN")
 frame:RegisterEvent("PLAYER_LOGOUT")
 frame:RegisterEvent("SKILL_LINES_CHANGED")
 frame:RegisterEvent("PLAYER_REGEN_ENABLED")
+for _, event in ipairs(ns.HABIT_EVENTS) do
+	frame:RegisterEvent(event)
+end
+frame:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
+hooksecurefunc("SendMail", function(to)
+	if ns.db then
+		guard("sendMail", ns.onSendMail, to)
+	end
+end)
+hooksecurefunc("DeleteCursorItem", function()
+	ns.marks.destroy = GetTime()
+end)
 frame:SetScript("OnEvent", function(_, event, ...)
+	-- onHabitEvent ignores the events it does not know
+	if ns.db and event ~= "ADDON_LOADED" then
+		guard("habits", ns.onHabitEvent, event, ...)
+	end
 	if event == "ADDON_LOADED" then
 		if ... == ADDON then
 			ns.initDB(BagTriageDB)

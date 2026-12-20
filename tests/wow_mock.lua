@@ -20,6 +20,9 @@ local function widget(w)
 	function w:CreateFontString()
 		return widget()
 	end
+	function w:CreateTexture()
+		return widget()
+	end
 	function w:HookScript(k, fn)
 		self["_hook" .. k] = fn
 	end
@@ -33,6 +36,9 @@ M.widget = widget
 local function newFrame()
 	local f = widget({ _events = {} })
 	function f:RegisterEvent(e)
+		self._events[e] = true
+	end
+	function f:RegisterUnitEvent(e)
 		self._events[e] = true
 	end
 	function f:SetScript(k, fn)
@@ -57,7 +63,42 @@ function M.install()
 	M.refreshes = 0
 	M.menus = {}
 	M.popups = {}
+	M.bags = { [0] = {} } -- bag -> slot -> { itemID, stackCount }
+	M.cursorItem = false
+	M.equippable = {} -- itemID -> true
+	M.sendItems = {} -- attachment index -> { id, count }
+	M.hooks = {} -- global function name -> post-hooks
 	_G.CreateFrame = newFrame
+	_G.hooksecurefunc = function(name, fn)
+		M.hooks[name] = M.hooks[name] or {}
+		table.insert(M.hooks[name], fn)
+	end
+	-- calls a hooked global the way the client would: the original (a no-op here), then the post-hooks
+	M.call = function(name, ...)
+		for _, fn in ipairs(M.hooks[name] or {}) do
+			fn(...)
+		end
+	end
+	_G.C_Container = {
+		GetContainerNumSlots = function(bag)
+			local b = M.bags[bag]
+			return b and 20 or 0
+		end,
+		GetContainerItemInfo = function(bag, slot)
+			local s = M.bags[bag] and M.bags[bag][slot]
+			return s and { itemID = s[1], stackCount = s[2] } or nil
+		end,
+	}
+	_G.CursorHasItem = function()
+		return M.cursorItem
+	end
+	_G.GetSendMailItem = function(i)
+		local s = M.sendItems[i]
+		if s then
+			return "name", s[1], 0, s[2], 1
+		end
+	end
+	_G.ATTACHMENTS_MAX_SEND = 12
 	_G.UIParent = widget()
 	_G.DEFAULT_CHAT_FRAME = {
 		AddMessage = function(_, line)
@@ -84,6 +125,9 @@ function M.install()
 		end,
 		GetItemInfoInstant = function(id)
 			return id, nil, nil, nil, nil, M.classes[id]
+		end,
+		IsEquippableItem = function(id)
+			return M.equippable[id] == true
 		end,
 	}
 	_G.date = function(fmt)
