@@ -81,8 +81,19 @@ describe("decide", function()
 
 	it("never disenchants Keep or profession materials", function()
 		assert.equal("keep", decide({ path = "Keep (never post)", role = "bank", deGain = 99 }).kind)
-		local m = decide({ path = "Materials`Tailoring", role = "character", has = { Tailoring = true }, deGain = 99 })
+		local lw = { Leatherworking = true }
+		local m = decide({ path = "Materials`Leatherworking", role = "character", has = lw, deGain = 99 })
 		assert.equal("bank", m.kind)
+	end)
+
+	it("sells the sellOwn professions' materials even on a character with the profession", function()
+		for _, prof in ipairs({ "Tailoring", "Blacksmithing", "Mining", "Enchanting" }) do
+			local path, has = "Materials`" .. prof, { [prof] = true }
+			local a = decide({ path = path, role = "character", has = has, postValue = 10 })
+			assert.equal("mail", a.kind)
+			assert.equal("Bank", a.to)
+			assert.equal("sell", decide({ path = path, role = "character", has = has }).kind)
+		end
 	end)
 
 	it("joins a Forever surname and parses crafter names with spaces", function()

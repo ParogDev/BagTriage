@@ -120,7 +120,8 @@ function L.decide(info)
 			end
 			return { kind = "mail", to = crafter, profession = prof, why = crafter .. " is the " .. prof .. " crafter" }
 		end
-		if info.role ~= "bank" and info.has and info.has[prof] then
+		local banks = info.role ~= "bank" and info.has and info.has[prof]
+		if banks and not L.underAny(path, groups.sellOwn or {}) then
 			return { kind = "bank", profession = prof, why = "you have " .. prof }
 		end
 		return postOrSell(prof)
