@@ -14,7 +14,7 @@ describe("BagTriage", function()
 		M.groups["i:2318"] = "Materials`Leatherworking"
 		M.groups["i:4306"] = "Materials`Tailoring"
 		M.groups["i:9999"] = "BoE gear"
-		M.prices["i:9999"] = 5000
+		M.prices["i:2318"], M.prices["i:4306"], M.prices["i:9999"] = 10, 10, 5000
 		ns = M.loadAddon(".", nil)
 	end)
 
@@ -49,7 +49,7 @@ describe("BagTriage", function()
 	end)
 
 	it("sets and clears a crafter with /bagtriage crafter", function()
-		assert.equal("M", badge(4306)) -- Tailoring, no holder known: to the bank
+		assert.equal("M", badge(4306)) -- Tailoring, worth posting: to the bank
 		SlashCmdList.BAGTRIAGE("crafter tailoring Testchar")
 		assert.equal("Testchar", BagTriageDB.crafters.Tailoring)
 		assert.equal("B", badge(4306))

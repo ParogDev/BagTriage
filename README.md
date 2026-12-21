@@ -6,7 +6,7 @@ A WoW: Forever addon for [Baganator](https://github.com/plusmouse/Baganator) and
 |---|---|
 | K | Keep: the item is in `Keep (never post)` |
 | B | Bank: a material for a profession this character has |
-| M | Mail: to the character with the profession, or to the Bank character |
+| M | Mail: worth posting, so it goes to the Bank character (or to the profession's crafter, if you set one) |
 | P | Post: the Bank character posts it |
 | S | Sell to a vendor (grey, or no `post` price) |
 | ? | In no TSM group |

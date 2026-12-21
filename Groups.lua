@@ -25,8 +25,8 @@ ns.Groups = {
 	},
 	-- stay with whoever holds them: no mail, no post (thread and dyes bought from vendors)
 	stay = { "Materials`Vendor-bought" },
-	-- go to the Bank from every character whatever the price; on the Bank they post or sell by the post
-	-- price. Exceptions under a profession group, and professions no character holds.
+	-- never banked, even by a character with the profession: worth posting goes to the Bank, the rest is
+	-- sold. Exceptions under a profession group, and professions no character holds.
 	toBank = {
 		"Materials`Leatherworking`Outgrown tiers",
 		"Materials`Leatherworking`Pristine Scale",

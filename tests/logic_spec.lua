@@ -10,12 +10,6 @@ local function decide(t)
 	return L.decide(t)
 end
 
-local function holderIs(name)
-	return function()
-		return name
-	end
-end
-
 describe("decide", function()
 	it("keeps the Keep group on every role, grey or not", function()
 		for _, role in ipairs({ "bank", "character" }) do
@@ -35,10 +29,11 @@ describe("decide", function()
 		assert.equal("?", L.KINDS[a.kind].badge)
 	end)
 
-	it("posts profession materials on the bank", function()
-		local a = decide({ path = "Materials`Leatherworking", role = "bank", postValue = 0 })
+	it("posts or sells profession materials on the bank by the post price", function()
+		local a = decide({ path = "Materials`Leatherworking", role = "bank", postValue = 10 })
 		assert.equal("post", a.kind)
 		assert.equal("Leatherworking", a.profession)
+		assert.equal("sell", decide({ path = "Materials`Leatherworking", role = "bank", postValue = 0 }).kind)
 	end)
 
 	it("banks profession materials on a character with the profession", function()
@@ -52,14 +47,12 @@ describe("decide", function()
 		assert.equal("bank", a.kind)
 	end)
 
-	it("mails profession materials to the holder, else to the bank", function()
-		local a = decide({ path = "Materials`Tailoring", role = "character", has = {}, holder = holderIs("Alt") })
+	it("mails profession materials worth posting to the bank, never to an alt, and sells the rest", function()
+		local a = decide({ path = "Materials`Tailoring", role = "character", has = {}, postValue = 10 })
 		assert.equal("mail", a.kind)
-		assert.equal("Alt", a.to)
-		assert.equal("Mail -> Alt", L.describe(a))
-		local b = decide({ path = "Materials`Tailoring", role = "character", has = {}, holder = holderIs(nil) })
-		assert.equal("mail", b.kind)
-		assert.equal("Bank", b.to)
+		assert.equal("Bank", a.to)
+		assert.equal("Mail -> Bank", L.describe(a))
+		assert.equal("sell", decide({ path = "Materials`Tailoring", role = "character", has = {} }).kind)
 	end)
 
 	it("routes to the enchanter when disenchanting wins, on every role", function()
@@ -129,18 +122,20 @@ describe("decide for the batch 15 exceptions", function()
 		end
 	end)
 
-	it("mails the exceptions under Leatherworking to the bank, even from a leatherworker", function()
+	it("never banks the exceptions under Leatherworking, even on a leatherworker", function()
 		for _, p in ipairs({ "Materials`Leatherworking`Outgrown tiers", "Materials`Leatherworking`Pristine Scale" }) do
-			local a = decide({ path = p, role = "character", has = { Leatherworking = true }, postValue = 0 })
+			local a = decide({ path = p, role = "character", has = { Leatherworking = true }, postValue = 10 })
 			assert.equal("mail", a.kind)
 			assert.equal("Bank", a.to)
+			local b = decide({ path = p, role = "character", has = { Leatherworking = true }, postValue = 0 })
+			assert.equal("sell", b.kind)
 			assert.equal("post", decide({ path = p, role = "bank", postValue = 10 }).kind)
 			assert.equal("sell", decide({ path = p, role = "bank", postValue = 0 }).kind)
 		end
 	end)
 
 	it("mails Cooking materials to the bank even from a cook", function()
-		local a = decide({ path = "Materials`Cooking", role = "character", has = { Cooking = true } })
+		local a = decide({ path = "Materials`Cooking", role = "character", has = { Cooking = true }, postValue = 5 })
 		assert.equal("mail", a.kind)
 		assert.equal("Bank", a.to)
 	end)
@@ -165,7 +160,7 @@ describe("decide with a crafter", function()
 	it("mails them to the crafter from every other character, with the profession or without", function()
 		for _, t in ipairs({
 			{ role = "character", has = { Tailoring = true } },
-			{ role = "character", has = {}, holder = holderIs("Alt") },
+			{ role = "character", has = {} },
 			{ role = "bank" },
 		}) do
 			t.path, t.me, t.crafter = "Materials`Tailoring`Bolts", "Other", crafter
@@ -184,7 +179,8 @@ describe("decide with a crafter", function()
 			crafter = crafter,
 		})
 		assert.equal("bank", a.kind)
-		assert.equal("post", decide({ path = "Materials`Leatherworking", role = "bank", crafter = crafter }).kind)
+		local b = decide({ path = "Materials`Leatherworking", role = "bank", crafter = crafter, postValue = 5 })
+		assert.equal("post", b.kind)
 	end)
 
 	it("treats an empty crafter as none", function()

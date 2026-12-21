@@ -79,7 +79,7 @@ local function disenchantRoute(info, why)
 end
 
 -- info: path (TSM group path or nil), quality (0 = grey), role ("bank" | "character"), has (set of this
--- character's professions), postValue (copper or nil), holder(profession) -> name or nil, deGain (copper by
+-- character's professions), postValue (copper or nil), deGain (copper by
 -- which disenchanting beats vendor and AH, or nil), enchanter (name or nil), isEnchanter, groups.
 -- Returns { kind, to, profession, why }; `to` is set for mail and for disenchant away from the enchanter.
 function L.decide(info)
@@ -98,11 +98,17 @@ function L.decide(info)
 	if L.underAny(path, groups.stay) then
 		return { kind = "keep", why = "stays with whoever bought it" }
 	end
-	if L.underAny(path, groups.toBank) then
-		if info.role == "bank" then
-			return posts and { kind = "post", why = "post price set" } or { kind = "sell", why = "no post price" }
+	-- one test for everything that leaves this character: worth posting goes to the Bank, the rest is sold
+	local function postOrSell(prof)
+		if not posts then
+			return { kind = "sell", profession = prof, why = "no post price" }
+		elseif info.role == "bank" then
+			return { kind = "post", profession = prof, why = "post price set" }
 		end
-		return { kind = "mail", to = L.BANK, why = "goes to the bank" }
+		return { kind = "mail", to = L.BANK, profession = prof, why = "post price set: the bank posts it" }
+	end
+	if L.underAny(path, groups.toBank) then
+		return postOrSell()
 	end
 	local prof = L.professionOf(path, groups)
 	if prof then
@@ -114,19 +120,10 @@ function L.decide(info)
 			end
 			return { kind = "mail", to = crafter, profession = prof, why = crafter .. " is the " .. prof .. " crafter" }
 		end
-		if info.role == "bank" then
-			return { kind = "post", profession = prof, why = prof .. " material, the bank posts it" }
-		end
-		if info.has and info.has[prof] then
+		if info.role ~= "bank" and info.has and info.has[prof] then
 			return { kind = "bank", profession = prof, why = "you have " .. prof }
 		end
-		local who = info.holder and info.holder(prof)
-		return {
-			kind = "mail",
-			to = who or L.BANK,
-			profession = prof,
-			why = who and (who .. " has " .. prof) or ("no character with " .. prof .. " known: to the bank"),
-		}
+		return postOrSell(prof)
 	end
 	if groups.toEnchanter and isUnder(path, groups.toEnchanter) then
 		return disenchantRoute(info, "in " .. groups.toEnchanter)
@@ -134,16 +131,7 @@ function L.decide(info)
 	if type(info.deGain) == "number" and info.deGain >= 1 then
 		return disenchantRoute(info, "disenchant beats vendor and AH")
 	end
-	if info.role == "bank" then
-		if posts then
-			return { kind = "post", why = "post price set" }
-		end
-		return { kind = "sell", why = "no post price" }
-	end
-	if posts then
-		return { kind = "mail", to = L.BANK, why = "post price set: the bank posts it" }
-	end
-	return { kind = "sell", why = "no post price" }
+	return postOrSell()
 end
 
 -- Character names compare without case and without a realm suffix on either side.
