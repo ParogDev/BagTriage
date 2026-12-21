@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.0
+
+- Profession materials no longer go to the character with the profession. A character without it mails them to the Bank when TSM's `post` price is set, and sells them otherwise. A character with the profession still banks its own. The Bank sells the ones not worth posting.
+- `Outgrown tiers`, `Pristine Scale` and `Materials`Cooking` follow the same test on every character: before, they were mailed to the Bank whatever the price.
+- A crafter set with `/bagtriage crafter` still gets that profession's materials by mail.
+
 ## 0.4.0
 
 - Habits: BagTriage records what you actually do with each item on each character: bank it, mail it (and to whom), use it, vendor it, post it, craft with it, destroy it, disenchant it, trade it, turn it in, equip it. Saved in `BagTriageDB.habits`.

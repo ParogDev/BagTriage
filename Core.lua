@@ -247,11 +247,6 @@ function ns.recordDisenchant(itemID, path, de)
 	ns.db.disenchant[key] = { win = win, gain = de, from = from, at = time() }
 end
 
-local function holder(prof)
-	local _, key = ns.me()
-	return L.holder(ns.db.characters, key, prof)
-end
-
 local function crafter(prof)
 	return L.crafterFor(ns.db.crafters, prof)
 end
@@ -269,7 +264,6 @@ function ns.evaluate(itemID, itemLink, quality)
 		role = ns.role(),
 		has = ns.has or {},
 		postValue = post,
-		holder = holder,
 		crafter = crafter,
 		me = ns.playerName(),
 		-- disenchanting needs green or better: a white or grey weapon never badges D
