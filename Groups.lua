@@ -32,6 +32,14 @@ ns.Groups = {
 		"Materials`Leatherworking`Pristine Scale",
 		"Materials`Cooking",
 	},
+	-- profession materials a character with the profession sells instead of banking, unless it is that
+	-- profession's crafter (/bagtriage crafter)
+	sellOwn = {
+		"Materials`Tailoring",
+		"Materials`Blacksmithing",
+		"Materials`Mining",
+		"Materials`Enchanting",
+	},
 	-- the TSM custom price source that decides Post (value >= 1 copper) against Sell
 	postSource = "post",
 	-- the TSM custom price source by which disenchanting beats both vendor and AH (>= 1 copper: disenchant)

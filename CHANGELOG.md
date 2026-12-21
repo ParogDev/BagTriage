@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.1
+
+- Tailoring, Blacksmithing, Mining and Enchanting materials are no longer banked by a character with the profession: worth posting goes to the Bank, the rest is sold. Leatherworking is still banked by a leatherworker, and a crafter set with `/bagtriage crafter` still banks its materials. The list is `sellOwn` in `Groups.lua`.
+
 ## 0.5.0
 
 - Profession materials no longer go to the character with the profession. A character without it mails them to the Bank when TSM's `post` price is set, and sells them otherwise. A character with the profession still banks its own. The Bank sells the ones not worth posting.
