@@ -234,7 +234,36 @@ describe("BagTriage", function()
 		M.tooltipHook(tooltip, data)
 		assert.equal("BagTriage: Disenchant (no group)", lines[1])
 		M.equipped[8888] = true
-		assert.equal("unknown", ns.evaluate(8888, nil, 3, true).kind)
+		assert.equal("keep", ns.evaluate(8888, nil, 3, true).kind)
+	end)
+
+	it("keeps gear in an equipment set, and follows the sets when they change", function()
+		M = mock.install()
+		M.professions = { "Enchanting", "Tailoring" }
+		M.groups["i:9999"] = "BoE gear"
+		M.prices["i:9999"] = 5000
+		M.classes[8888], M.classes[9999] = 4, 4
+		M.debound["i:8888"] = 3600
+		ns = M.loadAddon(".", nil)
+		-- no sets reported yet: must not be remembered as "in no set"
+		assert.equal("disenchant", ns.evaluate(8888, nil, 2, true).kind)
+		M.sets = { [0] = { [11] = 8888, [15] = 9999 } }
+		assert.equal("keep", ns.evaluate(8888, nil, 2, true).kind)
+		assert.equal("keep", ns.evaluate(9999, nil, 2, true).kind)
+		M.sets = { [0] = { [15] = 9999 } }
+		M.fire("EQUIPMENT_SETS_CHANGED")
+		assert.equal("disenchant", ns.evaluate(8888, nil, 2, true).kind)
+	end)
+
+	it("never badges M on a soulbound copy with a post price", function()
+		local w = M.widgets.bagtriage
+		local text = M.widget()
+		local d = details(9999, 2)
+		w.onUpdate(text, d)
+		assert.equal("M", text:GetText())
+		d.isBound = true
+		w.onUpdate(text, d)
+		assert.equal("S", text:GetText())
 	end)
 
 	it("saves a note from the menu with what BagTriage showed for the item", function()

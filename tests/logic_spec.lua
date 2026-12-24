@@ -127,6 +127,21 @@ describe("decide", function()
 		assert.equal("Bank", a.to)
 		assert.equal("sell", decide({ path = "BoE gear", role = "character", postValue = 0.5 }).kind)
 	end)
+
+	it("never mails or posts a soulbound item", function()
+		for _, role in ipairs({ "bank", "character" }) do
+			assert.equal("sell", decide({ path = "BoE gear", role = role, postValue = 120, bound = true }).kind)
+		end
+	end)
+
+	it("keeps gear in use whatever its price, group or quality", function()
+		local gear = { role = "character", inUse = true, isEnchanter = true, deGain = 50, postValue = 120 }
+		assert.equal("keep", decide(gear).kind)
+		gear.path = "BoE gear"
+		assert.equal("keep", decide(gear).kind)
+		gear.quality = 0
+		assert.equal("keep", decide(gear).kind)
+	end)
 end)
 
 describe("decide for the batch 15 exceptions", function()

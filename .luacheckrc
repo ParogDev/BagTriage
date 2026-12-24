@@ -23,7 +23,7 @@ else
 		"CreateFrame", "C_AddOns", "C_Item", "GetBuildInfo", "WOW_PROJECT_ID", "issecretvalue", "date", "time",
 		"GetTime", "UnitName", "GetNormalizedRealmName", "GetProfessions", "GetProfessionInfo", "InCombatLockdown",
 		"IsAltKeyDown", "IsShiftKeyDown", "IsControlKeyDown", "C_Container", "CursorHasItem", "GetSendMailItem",
-		"hooksecurefunc",
+		"hooksecurefunc", "C_EquipmentSet",
 	}
 end
 -- FrameXML and other addons' globals the generated list doesn't carry (it is built from the C API lists).

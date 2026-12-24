@@ -81,12 +81,16 @@ end
 -- character's professions), postValue (copper or nil), deGain (copper by which disenchanting beats the
 -- vendor, and the AH unless the item is soulbound, or nil), enchanter (name or nil), isEnchanter, groups.
 -- deGain counts on the enchanter only: nobody mails gear to an alt to be disenchanted.
+-- bound: this copy is soulbound, so it is never mailed to the Bank or posted. inUse: worn or in an equipment set.
 -- Returns { kind, to, profession, why }; `to` is set for mail and for disenchant away from the enchanter.
 function L.decide(info)
 	local groups = info.groups
 	local path = info.path
 	if path and isUnder(path, groups.keep) then
 		return { kind = "keep", why = "in " .. groups.keep }
+	end
+	if info.inUse then
+		return { kind = "keep", why = "worn or in an equipment set" }
 	end
 	if info.quality == 0 then
 		return { kind = "sell", why = "grey quality" }
@@ -105,7 +109,9 @@ function L.decide(info)
 	end
 	-- one test for everything that leaves this character: worth posting goes to the Bank, the rest is sold
 	local function postOrSell(prof)
-		if not posts then
+		if info.bound then
+			return { kind = "sell", profession = prof, why = "soulbound: can't be mailed or auctioned" }
+		elseif not posts then
 			return { kind = "sell", profession = prof, why = "no post price" }
 		elseif info.role == "bank" then
 			return { kind = "post", profession = prof, why = "post price set" }

@@ -4,11 +4,11 @@ A WoW: Forever addon for [Baganator](https://github.com/plusmouse/Baganator) and
 
 | Badge | Meaning |
 |---|---|
-| K | Keep: the item is in `Keep (never post)` |
+| K | Keep: the item is in `Keep (never post)`, or it is gear you wear or have in an equipment set |
 | B | Bank: a material for a profession this character has |
 | M | Mail: worth posting, so it goes to the Bank character (or to the profession's crafter, if you set one) |
 | P | Post: the Bank character posts it |
-| S | Sell to a vendor (grey, or no `post` price) |
+| S | Sell to a vendor (grey, no `post` price, or soulbound) |
 | D | Disenchant: on a character with Enchanting, a weapon or armor piece worth more disenchanted (TSM custom sources `dewins`, and `debound` for soulbound items) |
 | ? | In no TSM group |
 
