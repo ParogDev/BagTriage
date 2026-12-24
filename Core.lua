@@ -253,6 +253,30 @@ local function crafter(prof)
 	return L.crafterFor(ns.db.crafters, prof)
 end
 
+-- itemID -> true for everything in one of this character's equipment sets. Built on first use, and again after
+-- EQUIPMENT_SETS_CHANGED; not remembered while the client reports no sets, as early in a login.
+local setItems
+local function inEquipmentSet(itemID)
+	if not setItems then
+		local ids = C_EquipmentSet.GetEquipmentSetIDs()
+		if #ids == 0 then
+			return false
+		end
+		setItems = {}
+		for _, setID in ipairs(ids) do
+			for _, id in pairs(C_EquipmentSet.GetItemIDs(setID) or {}) do
+				setItems[id] = true
+			end
+		end
+	end
+	return setItems[itemID] == true
+end
+
+function ns.onSetsChanged()
+	setItems = nil
+	ns.refresh()
+end
+
 -- What TSM does with the item on this character. `bound`: this copy is soulbound.
 -- Returns action, path, flag; nil when TSM is absent.
 function ns.evaluate(itemID, itemLink, quality, bound)
@@ -264,8 +288,9 @@ function ns.evaluate(itemID, itemLink, quality, bound)
 	if bound then
 		gain = deBound
 	end
+	local worn = deClass and C_Item.IsEquippedItem(itemID)
 	-- disenchanting needs green or better: a white or grey weapon never badges D. Nor does worn gear.
-	if (quality ~= nil and quality < 2) or (gain and C_Item.IsEquippedItem(itemID)) then
+	if (quality ~= nil and quality < 2) or worn then
 		gain = nil
 	end
 	local enchanter, isEnchanter = ns.enchanter()
@@ -278,6 +303,8 @@ function ns.evaluate(itemID, itemLink, quality, bound)
 		crafter = crafter,
 		me = ns.playerName(),
 		deGain = gain,
+		bound = bound,
+		inUse = (worn and bound) or inEquipmentSet(itemID),
 		enchanter = enchanter,
 		isEnchanter = isEnchanter,
 		groups = G,
@@ -1136,6 +1163,7 @@ frame:RegisterEvent("ADDON_LOADED")
 frame:RegisterEvent("PLAYER_LOGIN")
 frame:RegisterEvent("PLAYER_LOGOUT")
 frame:RegisterEvent("SKILL_LINES_CHANGED")
+frame:RegisterEvent("EQUIPMENT_SETS_CHANGED")
 frame:RegisterEvent("PLAYER_REGEN_ENABLED")
 for _, event in ipairs(ns.HABIT_EVENTS) do
 	frame:RegisterEvent(event)
@@ -1177,6 +1205,8 @@ frame:SetScript("OnEvent", function(_, event, ...)
 	elseif event == "SKILL_LINES_CHANGED" then
 		guard("professions", ns.readProfessions)
 		ns.refresh()
+	elseif event == "EQUIPMENT_SETS_CHANGED" then
+		guard("equipmentSets", ns.onSetsChanged)
 	elseif event == "PLAYER_REGEN_ENABLED" then
 		guard("hooks", ns.flushHooks)
 	end

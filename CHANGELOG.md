@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.3
+
+- Gear in one of your equipment sets, or that you are wearing, shows `K`. It could show `M`, `S` or `D` before.
+- A soulbound item no longer shows `M` or `P`, because it can't be mailed or auctioned: it shows `S`, or `D` on the enchanter when disenchanting pays more.
+
 ## 0.5.2
 
 - The enchanter gets the `D` badge again for weapons and armor worth more disenchanted, now also for items in no TSM group (quest rewards, dungeon drops), which showed `?`.

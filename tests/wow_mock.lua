@@ -57,6 +57,7 @@ function M.install()
 	M.dewins = {} -- itemString -> dewins value
 	M.debound = {} -- itemString -> debound value
 	M.equipped = {} -- itemID -> worn
+	M.sets = {} -- equipment set ID -> slot -> itemID
 	M.classes = {} -- itemID -> item classID (2 weapon, 4 armor)
 	M.name, M.surname = "Testchar", nil
 	M.professions = { "Leatherworking", "Skinning" }
@@ -133,6 +134,18 @@ function M.install()
 		end,
 		IsEquippedItem = function(id)
 			return M.equipped[id] == true
+		end,
+	}
+	_G.C_EquipmentSet = {
+		GetEquipmentSetIDs = function()
+			local ids = {}
+			for id in pairs(M.sets) do
+				ids[#ids + 1] = id
+			end
+			return ids
+		end,
+		GetItemIDs = function(id)
+			return M.sets[id]
 		end,
 	}
 	_G.ITEM_SOULBOUND = "Soulbound"
