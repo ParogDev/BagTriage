@@ -60,9 +60,8 @@ function L.professionOf(path, groups)
 	return nil
 end
 
--- The disenchant route: the enchanter group, or an item whose TSM `dewins` (disenchant beats vendor and AH)
--- is at least 1 copper. On the enchanter it says Disenchant; everyone else mails it to the enchanter, or to
--- the Bank when no enchanter is known (TSM's Mail-To-Disenchanter target falls back the same way).
+-- The route of the enchanter group. On the enchanter it says Disenchant; everyone else mails it to the
+-- enchanter, or to the Bank when no enchanter is known.
 local function disenchantRoute(info, why)
 	if info.isEnchanter then
 		return { kind = "disenchant", why = why .. ": you are the enchanter" }
@@ -79,8 +78,9 @@ local function disenchantRoute(info, why)
 end
 
 -- info: path (TSM group path or nil), quality (0 = grey), role ("bank" | "character"), has (set of this
--- character's professions), postValue (copper or nil), deGain (copper by
--- which disenchanting beats vendor and AH, or nil), enchanter (name or nil), isEnchanter, groups.
+-- character's professions), postValue (copper or nil), deGain (copper by which disenchanting beats the
+-- vendor, and the AH unless the item is soulbound, or nil), enchanter (name or nil), isEnchanter, groups.
+-- deGain counts on the enchanter only: nobody mails gear to an alt to be disenchanted.
 -- Returns { kind, to, profession, why }; `to` is set for mail and for disenchant away from the enchanter.
 function L.decide(info)
 	local groups = info.groups
@@ -91,7 +91,12 @@ function L.decide(info)
 	if info.quality == 0 then
 		return { kind = "sell", why = "grey quality" }
 	end
+	local deWins = info.isEnchanter and type(info.deGain) == "number" and info.deGain >= 1
 	if not path then
+		-- quest rewards and dungeon drops are in no group, and are most of what an enchanter disenchants
+		if deWins then
+			return { kind = "disenchant", why = "worth more disenchanted" }
+		end
 		return { kind = "unknown", why = "in no TSM group" }
 	end
 	local posts = type(info.postValue) == "number" and info.postValue >= 1
@@ -129,8 +134,8 @@ function L.decide(info)
 	if groups.toEnchanter and isUnder(path, groups.toEnchanter) then
 		return disenchantRoute(info, "in " .. groups.toEnchanter)
 	end
-	if type(info.deGain) == "number" and info.deGain >= 1 then
-		return disenchantRoute(info, "disenchant beats vendor and AH")
+	if deWins then
+		return { kind = "disenchant", why = "worth more disenchanted" }
 	end
 	return postOrSell()
 end

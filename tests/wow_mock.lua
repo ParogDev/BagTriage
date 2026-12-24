@@ -55,6 +55,8 @@ function M.install()
 	M.groups = {} -- itemString -> path
 	M.prices = {} -- itemString -> post value
 	M.dewins = {} -- itemString -> dewins value
+	M.debound = {} -- itemString -> debound value
+	M.equipped = {} -- itemID -> worn
 	M.classes = {} -- itemID -> item classID (2 weapon, 4 armor)
 	M.name, M.surname = "Testchar", nil
 	M.professions = { "Leatherworking", "Skinning" }
@@ -129,7 +131,11 @@ function M.install()
 		IsEquippableItem = function(id)
 			return M.equippable[id] == true
 		end,
+		IsEquippedItem = function(id)
+			return M.equipped[id] == true
+		end,
 	}
+	_G.ITEM_SOULBOUND = "Soulbound"
 	_G.date = function(fmt)
 		return os.date(fmt)
 	end
@@ -192,6 +198,8 @@ function M.install()
 		GetCustomPriceValue = function(source, s)
 			if source == "dewins" then
 				return M.dewins[s]
+			elseif source == "debound" then
+				return M.debound[s]
 			end
 			return M.prices[s]
 		end,

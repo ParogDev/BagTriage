@@ -183,7 +183,7 @@ function ns.lookup(itemID, itemLink)
 	local now = GetTime()
 	local c = cache[itemID]
 	if c and now - c.t < CACHE_SECONDS then
-		return c.path, c.post, c.de, c.deClass
+		return c.path, c.post, c.de, c.deClass, c.deBound
 	end
 	local s = ns.itemString(itemID, itemLink)
 	local base = "i:" .. tostring(itemID)
@@ -199,15 +199,17 @@ function ns.lookup(itemID, itemLink)
 		end
 	end
 	-- dewins only for weapons and armor: TSM's destroy value also counts milling and prospecting
-	local de
+	local de, deBound
 	local classID = C_Item.GetItemInfoInstant and select(6, C_Item.GetItemInfoInstant(itemID))
 	if DE_CLASSES[classID] then
 		de = tsmCall(TSM_API.GetCustomPriceValue, G.deSource, s)
 		de = type(de) == "number" and de or nil
+		deBound = tsmCall(TSM_API.GetCustomPriceValue, G.deBoundSource, s)
+		deBound = type(deBound) == "number" and deBound or nil
 	end
 	local deClass = DE_CLASSES[classID] == true
-	cache[itemID] = { t = now, path = path, post = post, de = de, deClass = deClass }
-	return path, post, de, deClass
+	cache[itemID] = { t = now, path = path, post = post, de = de, deClass = deClass, deBound = deBound }
+	return path, post, de, deClass, deBound
 end
 
 -- The enchanter: the Enchanting crafter when one is set, this character when it has Enchanting, else the
@@ -251,12 +253,21 @@ local function crafter(prof)
 	return L.crafterFor(ns.db.crafters, prof)
 end
 
--- What TSM does with the item on this character. Returns action, path, flag; nil when TSM is absent.
-function ns.evaluate(itemID, itemLink, quality)
+-- What TSM does with the item on this character. `bound`: this copy is soulbound.
+-- Returns action, path, flag; nil when TSM is absent.
+function ns.evaluate(itemID, itemLink, quality, bound)
 	if not ns.tsmReady() or type(itemID) ~= "number" then
 		return nil
 	end
-	local path, post, de, deClass = ns.lookup(itemID, itemLink)
+	local path, post, de, deClass, deBound = ns.lookup(itemID, itemLink)
+	local gain = de
+	if bound then
+		gain = deBound
+	end
+	-- disenchanting needs green or better: a white or grey weapon never badges D. Nor does worn gear.
+	if (quality ~= nil and quality < 2) or (gain and C_Item.IsEquippedItem(itemID)) then
+		gain = nil
+	end
 	local enchanter, isEnchanter = ns.enchanter()
 	local action = L.decide({
 		path = path,
@@ -266,8 +277,7 @@ function ns.evaluate(itemID, itemLink, quality)
 		postValue = post,
 		crafter = crafter,
 		me = ns.playerName(),
-		-- disenchanting needs green or better: a white or grey weapon never badges D
-		deGain = (quality == nil or quality >= 2) and de or nil,
+		deGain = gain,
 		enchanter = enchanter,
 		isEnchanter = isEnchanter,
 		groups = G,
@@ -647,7 +657,7 @@ local function addTree(desc, node, bgr, current)
 end
 
 function ns.buildMenu(root, bgr)
-	local action, path, flag = ns.evaluate(bgr.itemID, bgr.itemLink, bgr.quality)
+	local action, path, flag = ns.evaluate(bgr.itemID, bgr.itemLink, bgr.quality, bgr.isBound)
 	root:CreateTitle("BagTriage")
 	if not action then
 		root:CreateTitle("TSM not loaded: nothing to show")
@@ -734,7 +744,7 @@ local function badgeInit(itemButton)
 end
 
 local function badgeUpdate(text, details)
-	local action = ns.evaluate(details.itemID, details.itemLink, details.quality)
+	local action = ns.evaluate(details.itemID, details.itemLink, details.quality, details.isBound)
 	if not action then
 		return false
 	end
@@ -753,7 +763,7 @@ local function flagInit(itemButton)
 end
 
 local function flagUpdate(text, details)
-	local _, _, flag = ns.evaluate(details.itemID, details.itemLink, details.quality)
+	local _, _, flag = ns.evaluate(details.itemID, details.itemLink, details.quality, details.isBound)
 	if not flag then
 		return false
 	end
@@ -771,7 +781,7 @@ local function habitInit(itemButton)
 end
 
 local function habitUpdate(_, details)
-	local action = ns.evaluate(details.itemID, details.itemLink, details.quality)
+	local action = ns.evaluate(details.itemID, details.itemLink, details.quality, details.isBound)
 	if not action then
 		return false
 	end
@@ -836,6 +846,18 @@ end
 -- ---------------------------------------------------------------------------------------------------------
 -- Tooltip line
 -- ---------------------------------------------------------------------------------------------------------
+-- Whether the item in a tooltip is this character's bound copy: the client prints ITEM_SOULBOUND near the top.
+local function tooltipBound(data)
+	local soulbound = _G.ITEM_SOULBOUND
+	for i = 1, math.min(8, type(data.lines) == "table" and #data.lines or 0) do
+		local text = data.lines[i].leftText
+		if not isSecret(text) and text ~= nil and text == soulbound then
+			return true
+		end
+	end
+	return false
+end
+
 local function onTooltip(tooltip, data)
 	if type(data) ~= "table" or isSecret(data.id) or type(data.id) ~= "number" or not tooltip.AddLine then
 		return
@@ -844,7 +866,7 @@ local function onTooltip(tooltip, data)
 	if isSecret(quality) then
 		quality = nil
 	end
-	local action, path, flag = ns.evaluate(data.id, nil, quality)
+	local action, path, flag = ns.evaluate(data.id, nil, quality, tooltipBound(data))
 	if not action then
 		return
 	end
