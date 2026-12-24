@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.2
+
+- The enchanter gets the `D` badge again for weapons and armor worth more disenchanted, now also for items in no TSM group (quest rewards, dungeon drops), which showed `?`.
+- Soulbound items are compared with the vendor price only (TSM source `debound`), because they can't be auctioned. Gear you are wearing never gets `D`.
+- Only the enchanter sees it: other characters mail or sell the item as before. Items in a `To the enchanter` group still go to the enchanter.
+
 ## 0.5.1
 
 - Tailoring, Blacksmithing, Mining and Enchanting materials are no longer banked by a character with the profession: worth posting goes to the Bank, the rest is sold. Leatherworking is still banked by a leatherworker, and a crafter set with `/bagtriage crafter` still banks its materials. The list is `sellOwn` in `Groups.lua`.

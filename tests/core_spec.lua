@@ -152,14 +152,12 @@ describe("BagTriage", function()
 		assert.equal("Ada Medic", BagTriageDB.crafters["First Aid"])
 	end)
 
-	it("badges D and mails to the enchanter when disenchanting wins, and records it", function()
+	it("records a disenchant win but mails as usual on a character without Enchanting", function()
 		M.classes[9999] = 4
 		M.dewins["i:9999"] = 66
 		BagTriageDB.characters["Ada Dust-TestRealm"] = { role = "character", professions = { "Enchanting" } }
 		ns.refresh()
-		assert.equal("D", badge(9999, 2))
-		local action = ns.evaluate(9999, nil, 2)
-		assert.equal("Disenchant: mail -> Ada Dust", ns.Logic.describe(action))
+		assert.equal("M", badge(9999, 2))
 		local rec = BagTriageDB.disenchant["i:9999"]
 		assert.is_true(rec.win)
 		assert.equal(66, rec.gain)
@@ -213,6 +211,30 @@ describe("BagTriage", function()
 		local action = ns.evaluate(9999, nil, 2)
 		assert.equal("disenchant", action.kind)
 		assert.is_nil(action.to)
+	end)
+
+	it("badges D on the enchanter's soulbound, ungrouped gear, but not while worn", function()
+		M = mock.install()
+		M.professions = { "Enchanting", "Tailoring" }
+		M.classes[8888] = 2
+		M.debound["i:8888"] = 3600 -- beats the vendor; dewins says nothing
+		ns = M.loadAddon(".", nil)
+		assert.equal("disenchant", ns.evaluate(8888, nil, 3, true).kind)
+		assert.equal("unknown", ns.evaluate(8888, nil, 3, false).kind)
+		_G.C_Item.GetItemQualityByID = function()
+			return 3
+		end
+		local lines = {}
+		local tooltip = {
+			AddLine = function(_, text)
+				lines[#lines + 1] = text
+			end,
+		}
+		local data = { id = 8888, lines = { { leftText = "Test Scepter" }, { leftText = "Soulbound" } } }
+		M.tooltipHook(tooltip, data)
+		assert.equal("BagTriage: Disenchant (no group)", lines[1])
+		M.equipped[8888] = true
+		assert.equal("unknown", ns.evaluate(8888, nil, 3, true).kind)
 	end)
 
 	it("saves a note from the menu with what BagTriage showed for the item", function()

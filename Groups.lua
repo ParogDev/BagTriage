@@ -44,7 +44,9 @@ ns.Groups = {
 	postSource = "post",
 	-- the TSM custom price source by which disenchanting beats both vendor and AH (>= 1 copper: disenchant)
 	deSource = "dewins",
-	-- the group TSM mails to the enchanter from everyone else (tools/tsm/disenchant.py fills it)
+	-- the same against the vendor alone, for soulbound items: they can't be auctioned
+	deBoundSource = "debound",
+	-- a TSM group whose items always go to the enchanter, when the plan has one
 	toEnchanter = "To the enchanter",
 	-- the profession that disenchants
 	enchanting = "Enchanting",

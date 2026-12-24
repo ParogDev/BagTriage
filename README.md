@@ -9,6 +9,7 @@ A WoW: Forever addon for [Baganator](https://github.com/plusmouse/Baganator) and
 | M | Mail: worth posting, so it goes to the Bank character (or to the profession's crafter, if you set one) |
 | P | Post: the Bank character posts it |
 | S | Sell to a vendor (grey, or no `post` price) |
+| D | Disenchant: on a character with Enchanting, a weapon or armor piece worth more disenchanted (TSM custom sources `dewins`, and `debound` for soulbound items) |
 | ? | In no TSM group |
 
 The tooltip says the same in words, with the group path.

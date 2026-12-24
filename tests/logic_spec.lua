@@ -55,22 +55,25 @@ describe("decide", function()
 		assert.equal("sell", decide({ path = "Materials`Tailoring", role = "character", has = {} }).kind)
 	end)
 
-	it("routes to the enchanter when disenchanting wins, on every role", function()
-		for _, role in ipairs({ "bank", "character" }) do
-			local a = decide({ path = "BoE gear", role = role, postValue = 500, deGain = 66, enchanter = "Ada Dust" })
-			assert.equal("disenchant", a.kind)
-			assert.equal("Ada Dust", a.to)
+	it("disenchants on the enchanter when that wins, grouped or not", function()
+		for _, path in ipairs({ "BoE gear", false }) do
+			local a =
+				decide({ path = path or nil, role = "character", postValue = 500, deGain = 66, isEnchanter = true })
+			assert.equal("Disenchant", L.describe(a))
 			assert.equal("D", L.KINDS[a.kind].badge)
-			assert.equal("Disenchant: mail -> Ada Dust", L.describe(a))
 		end
-		local self = decide({ path = "BoE gear", role = "character", deGain = 66, isEnchanter = true })
-		assert.equal("Disenchant", L.describe(self))
-		local none = decide({ path = "BoE gear", role = "character", deGain = 66 })
-		assert.equal("Bank", none.to)
-		local bankNone = decide({ path = "BoE gear", role = "bank", deGain = 66 })
-		assert.equal("disenchant", bankNone.kind)
-		assert.is_nil(bankNone.to)
-		assert.equal("post", decide({ path = "BoE gear", role = "bank", postValue = 5, deGain = 0.5 }).kind)
+		assert.equal("unknown", decide({ role = "character", deGain = 0.5, isEnchanter = true }).kind)
+	end)
+
+	it("changes nothing off the enchanter when disenchanting wins", function()
+		local function off(t)
+			t.deGain, t.enchanter = 66, "Ada Dust"
+			return decide(t).kind
+		end
+		assert.equal("mail", off({ path = "BoE gear", role = "character", postValue = 500 }))
+		assert.equal("sell", off({ path = "BoE gear", role = "character" }))
+		assert.equal("post", off({ path = "BoE gear", role = "bank", postValue = 5 }))
+		assert.equal("unknown", off({ role = "character" }))
 	end)
 
 	it("routes the enchanter group to the enchanter whatever dewins says", function()
