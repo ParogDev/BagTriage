@@ -90,7 +90,7 @@ function L.decide(info)
 		return { kind = "keep", why = "in " .. groups.keep }
 	end
 	if info.inUse then
-		return { kind = "keep", why = "worn or in an equipment set" }
+		return { kind = "keep", inUse = true, why = "worn or in an equipment set" }
 	end
 	if info.quality == 0 then
 		return { kind = "sell", why = "grey quality" }
@@ -101,7 +101,7 @@ function L.decide(info)
 		if deWins then
 			return { kind = "disenchant", why = "worth more disenchanted" }
 		end
-		return { kind = "unknown", why = "in no TSM group" }
+		return { kind = "unknown", why = info.bound and "soulbound: can't be mailed or auctioned" or "not sorted yet" }
 	end
 	local posts = type(info.postValue) == "number" and info.postValue >= 1
 	if L.underAny(path, groups.stay) then

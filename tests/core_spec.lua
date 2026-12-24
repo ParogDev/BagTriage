@@ -232,9 +232,16 @@ describe("BagTriage", function()
 		}
 		local data = { id = 8888, lines = { { leftText = "Test Scepter" }, { leftText = "Soulbound" } } }
 		M.tooltipHook(tooltip, data)
-		assert.equal("BagTriage: Disenchant (no group)", lines[1])
+		assert.equal("BagTriage: Disenchant (worth more disenchanted)", lines[1])
 		M.equipped[8888] = true
 		assert.equal("keep", ns.evaluate(8888, nil, 3, true).kind)
+		lines = {}
+		M.tooltipHook(tooltip, data)
+		assert.equal("BagTriage: Keep (worn or in an equipment set)", lines[1])
+		data.id = 7777
+		lines = {}
+		M.tooltipHook(tooltip, data)
+		assert.equal("BagTriage: No TSM group (soulbound: can't be mailed or auctioned)", lines[1])
 	end)
 
 	it("keeps gear in an equipment set, and follows the sets when they change", function()
@@ -355,7 +362,7 @@ describe("BagTriage", function()
 		badge(2318)
 		BagTriageDB.flags["i:1"] = { want = "A", from = "", role = "bank", at = 1 }
 		local st = ns.selftest.snapshot("test")
-		assert.equal("0.4.0", st.version)
+		assert.equal("0.5.4", st.version)
 		assert.equal(1, st.notes)
 		assert.equal(0, st.disenchant.recorded)
 		assert.is_true(st.tsm.found)

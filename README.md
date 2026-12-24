@@ -12,7 +12,7 @@ A WoW: Forever addon for [Baganator](https://github.com/plusmouse/Baganator) and
 | D | Disenchant: on a character with Enchanting, a weapon or armor piece worth more disenchanted (TSM custom sources `dewins`, and `debound` for soulbound items) |
 | ? | In no TSM group |
 
-The tooltip says the same in words, with the group path.
+The tooltip says the same in words, with the group path, or the reason when no group decided it.
 
 If TSM has an item in the wrong group, Alt+Right-click it in the bags and choose **TSM: wrong category...**, then the group it belongs in. The item gets a red `!` and the flag is saved in `BagTriageDB.flags`. Once TSM has the item in that group, the flag clears itself. BagTriage never changes TSM.
 
