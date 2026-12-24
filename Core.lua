@@ -6,7 +6,7 @@ BagTriage = ns
 
 local L, G = ns.Logic, ns.Groups
 
-ns.VERSION = "0.4.0"
+ns.VERSION = "0.5.4"
 local DB_SCHEMA = 2
 -- item classes a disenchant can apply to (Enum.ItemClass Weapon, Armor)
 local DE_CLASSES = { [2] = true, [4] = true }
@@ -898,12 +898,9 @@ local function onTooltip(tooltip, data)
 		return
 	end
 	local k = L.KINDS[action.kind]
-	tooltip:AddLine(
-		("BagTriage: %s (%s)"):format(L.describe(action), path or "no group"),
-		k.color[1],
-		k.color[2],
-		k.color[3]
-	)
+	-- the group explains the verdict only when it decided it: otherwise say the reason
+	local because = (action.inUse or not path) and action.why or path
+	tooltip:AddLine(("BagTriage: %s (%s)"):format(L.describe(action), because), k.color[1], k.color[2], k.color[3])
 	if flag then
 		tooltip:AddLine("Flagged: should be in " .. tostring(flag.want), FLAG_COLOR[1], FLAG_COLOR[2], FLAG_COLOR[3])
 	end

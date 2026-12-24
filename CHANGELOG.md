@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.4
+
+- The tooltip line gives the reason instead of `(no group)`: `Keep (worn or in an equipment set)`, `Disenchant (worth more disenchanted)`, `No TSM group (soulbound: can't be mailed or auctioned)`.
+- The self-test reports the right version again; it had said 0.4.0 since then.
+
 ## 0.5.3
 
 - Gear in one of your equipment sets, or that you are wearing, shows `K`. It could show `M`, `S` or `D` before.
