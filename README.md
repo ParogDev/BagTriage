@@ -33,6 +33,12 @@ Your habit: Keep. TSM says Mail -> Bank.
 
 `/bagtriage habits` lists every such item on this character. BagTriage never changes TSM. The counts are saved in `BagTriageDB.habits` at the next `/reload` or logout, for a tool outside the game to turn into TSM changes you review. If you don't see the dot, check Baganator's Customise > Icons for "BagTriage: habit differs from TSM".
 
+## Low on bag space
+
+With [DeleteCheapestItem Reloaded](https://www.curseforge.com/wow/addons/delete-cheapest-item-reloaded) installed, `/bagtriage slots 5` opens its list when you are down to 5 free bag slots (any number from 0 to 50) and leaves it open, so you can delete several things. If you close it, it stays closed until the bags are full, or until you had more room and run low again. The number applies to all your characters. `/bagtriage slots off` turns it off, which is the default. BagTriage itself never deletes anything.
+
+In DeleteCheapestItem's settings, untick **Looting items** and leave **When looting with at most this many free slots** off. Either one closes the list when looting ends.
+
 ## Roles
 
 - `/bagtriage bank`: this character posts. It has no professions.

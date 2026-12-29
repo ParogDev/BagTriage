@@ -82,7 +82,13 @@ function M.install()
 			fn(...)
 		end
 	end
+	M.free = { [0] = 20 } -- bag -> free slots
+	M.family = {} -- bag -> bag family, 0 when not set
+	_G.DCIFrame = nil
 	_G.C_Container = {
+		GetContainerNumFreeSlots = function(bag)
+			return M.free[bag] or 0, M.family[bag] or 0
+		end,
 		GetContainerNumSlots = function(bag)
 			local b = M.bags[bag]
 			return b and 20 or 0
