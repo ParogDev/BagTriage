@@ -536,6 +536,27 @@ function L.habitText(rec)
 	return "You: " .. table.concat(parts, ", ")
 end
 
+-- How short of space the bags are (0 room, 1 at or under the threshold, 2 full), and whether that is worse than
+-- `last`, the level the delete list was last opened at. So the list opens once as the bags run low and once
+-- more when they are full; closing it holds until there is room again. No threshold means off.
+function L.lowSlots(last, free, threshold)
+	local level = 0
+	if threshold and free <= threshold then
+		level = free == 0 and 2 or 1
+	end
+	return level, level > (last or 0)
+end
+
+-- The argument of /bagtriage slots: a whole number from 0 to 50, false for "off", nil for anything else.
+function L.parseSlots(text)
+	text = (text or ""):lower()
+	if text == "off" then
+		return false
+	end
+	local n = text:match("^%d+$") and tonumber(text)
+	return n and n <= 50 and n or nil
+end
+
 -- Whether a name is a character with the Bank role in BagTriageDB.characters.
 function L.isBankName(characters, name)
 	for key, c in pairs(characters or {}) do

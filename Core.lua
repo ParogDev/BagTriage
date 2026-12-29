@@ -6,7 +6,7 @@ BagTriage = ns
 
 local L, G = ns.Logic, ns.Groups
 
-ns.VERSION = "0.5.4"
+ns.VERSION = "0.6.0"
 local DB_SCHEMA = 2
 -- item classes a disenchant can apply to (Enum.ItemClass Weapon, Armor)
 local DE_CLASSES = { [2] = true, [4] = true }
@@ -76,6 +76,8 @@ function ns.initDB(saved)
 	-- "<Full Name>-<realm>" -> "i:<itemID>" -> { n, q, at, to }: what the player did with the item (L.record).
 	-- tools/tsm/habits.py in the scaffolding reads this shape; keep it exactly.
 	db.habits = type(db.habits) == "table" and db.habits or {}
+	-- open DeleteCheapestItem's list at this many free slots; nil is off (/bagtriage slots)
+	db.lowSlots = type(db.lowSlots) == "number" and db.lowSlots or nil
 	if (tonumber(db.schema) or 1) < DB_SCHEMA then
 		-- schema 1 keyed characters by UnitName's first name only, so every "First Surname" character of the
 		-- account shared one entry and one role. Each character re-registers at its next login.
@@ -575,6 +577,68 @@ for event in pairs(OPEN_EVENTS) do
 	ns.HABIT_EVENTS[#ns.HABIT_EVENTS + 1] = event
 end
 
+-- ---------------------------------------------------------------------------------------------------------
+-- Low on space: DeleteCheapestItem's list opens at db.lowSlots free slots and stays until the user closes it.
+-- Opened through its /dci command, outside its own looting triggers, so the end of looting doesn't close it
+-- (as long as its "Looting items" option is off). BagTriage never deletes anything itself.
+-- ---------------------------------------------------------------------------------------------------------
+ns.slots = {} -- { free, level, opened, state }: the last look, for the selftest
+
+-- Free slots in the bags that take any item (family 0, not the reagent bag); nil when the client hides them.
+function ns.freeSlots()
+	local c = Constants and Constants.InventoryConstants
+	local free = 0
+	for bag = 0, c and tonumber(c.NumBagSlots) or 4 do
+		local n, family = C_Container.GetContainerNumFreeSlots(bag)
+		if isSecret(n) or isSecret(family) then
+			return nil
+		end
+		if family == 0 then
+			free = free + (tonumber(n) or 0)
+		end
+	end
+	return free
+end
+
+function ns.checkSlots()
+	local s = ns.slots
+	if not ns.db.lowSlots then
+		s.state = "off"
+		return
+	end
+	local free = ns.freeSlots()
+	s.free = free
+	if not free then
+		s.state = "free slots are secret right now"
+		return
+	end
+	local level, open = L.lowSlots(s.level, free, ns.db.lowSlots)
+	if not open then
+		-- full back to nearly full keeps the higher level: only real room arms the list again
+		if level == 0 then
+			s.level = 0
+		end
+		s.state = "ok"
+		return
+	end
+	local toggle = SlashCmdList.DCI
+	if not (toggle and DCIFrame) then
+		s.state = "DeleteCheapestItem not loaded"
+		return
+	end
+	if not DCIFrame:IsShown() then
+		toggle("")
+		if not DCIFrame:IsShown() then
+			-- its "Allow window in combat" may be off: the next bag change tries again
+			s.state = "DeleteCheapestItem did not open its window"
+			return
+		end
+		s.opened = (s.opened or 0) + 1
+	end
+	s.level = level
+	s.state = "ok"
+end
+
 -- This character's record for an item, its habit, and whether the habit disagrees with TSM's action.
 function ns.habitOf(itemID, action)
 	local _, key = ns.me()
@@ -1019,6 +1083,13 @@ function selftest.snapshot(phase)
 				last = ns.lastHabit,
 			}
 		end)(),
+		slots = {
+			threshold = ns.db.lowSlots,
+			free = ns.slots.free,
+			opened = ns.slots.opened or 0,
+			state = ns.slots.state,
+			deleteCheapestItem = SlashCmdList.DCI ~= nil,
+		},
 		counters = ns.counters,
 		recent = ns.recent,
 		lastError = selftest.lastError,
@@ -1041,7 +1112,7 @@ function ns.statusLines()
 		("  Enchanter: %s."):format(tostring((ns.enchanter()) or "none known")),
 		("  %d notes for Claude."):format(#ns.db.notes),
 		"  /bagtriage bank | character | flags | crafter <profession> <name|none>.",
-		"  /bagtriage note <text> | notes | notes clear | habits.",
+		"  /bagtriage note <text> | notes | notes clear | habits | slots <number|off>.",
 		"  Alt+Right-click an item in the bags to flag a wrong TSM group or add a note.",
 	}
 	return out
@@ -1072,6 +1143,32 @@ SlashCmdList.BAGTRIAGE = function(msg)
 		ns.me().role = cmd
 		ns.refresh()
 		print(("BagTriage: this character is now a %s"):format(cmd == "bank" and "Bank (the poster)" or "Character"))
+	elseif cmd == "slots" then
+		-- /bagtriage slots <number|off>: when DeleteCheapestItem's list opens by itself, on every character
+		local arg = msg:match("^%S+%s+(.-)%s*$") or ""
+		local n = L.parseSlots(arg)
+		if n == nil then
+			if arg ~= "" then
+				print("BagTriage: /bagtriage slots <0 to 50>, or off")
+			end
+			local at = ns.db.lowSlots
+			print(
+				at and ("BagTriage: the delete list opens at %d free slots"):format(at)
+					or "BagTriage: the delete list does not open by itself (/bagtriage slots 5)"
+			)
+			return
+		end
+		ns.db.lowSlots = n or nil
+		ns.slots.level = nil
+		if not n then
+			print("BagTriage: the delete list no longer opens by itself")
+		elseif not SlashCmdList.DCI then
+			print("BagTriage: this needs the addon DeleteCheapestItem, which is not loaded")
+		else
+			print(("BagTriage: the delete list opens at %d free slots and stays until you close it."):format(n))
+			print('  In /dci settings, untick "Looting items", or it closes when looting ends.')
+		end
+		ns.checkSlots()
 	elseif cmd == "note" then
 		-- /bagtriage note <text>; Shift-click an item into the line to tie the note to it
 		local text = msg:match("^%S+%s+(.-)%s*$") or ""
@@ -1199,6 +1296,8 @@ frame:SetScript("OnEvent", function(_, event, ...)
 		guard("snapshot", selftest.snapshot, "logout")
 	elseif not ns.db then
 		return
+	elseif event == "BAG_UPDATE_DELAYED" then
+		guard("slots", ns.checkSlots)
 	elseif event == "SKILL_LINES_CHANGED" then
 		guard("professions", ns.readProfessions)
 		ns.refresh()

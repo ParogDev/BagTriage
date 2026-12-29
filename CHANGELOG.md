@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.0
+
+- `/bagtriage slots 5` opens DeleteCheapestItem's list when you are down to 5 free bag slots, and leaves it open until you close it. Off by default. If you close it, it comes back when the bags are full, or the next time they run low.
+
 ## 0.5.4
 
 - The tooltip line gives the reason instead of `(no group)`: `Keep (worn or in an equipment set)`, `Disenchant (worth more disenchanted)`, `No TSM group (soulbound: can't be mailed or auctioned)`.

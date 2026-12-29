@@ -357,12 +357,118 @@ describe("BagTriage", function()
 		assert.equal("x", BagTriageDB.notes[1].text)
 	end)
 
+	describe("the delete list on low bag space", function()
+		local shown, blocked
+
+		before_each(function()
+			shown, blocked = false, false
+			_G.DCIFrame = {
+				IsShown = function()
+					return shown
+				end,
+			}
+			SlashCmdList.DCI = function()
+				shown = not shown and not blocked
+			end
+		end)
+
+		local function bags(free)
+			M.free[0] = free
+			M.fire("BAG_UPDATE_DELAYED")
+		end
+
+		it("does nothing until a number is set", function()
+			bags(0)
+			assert.is_false(shown)
+			assert.equal("off", ns.slots.state)
+		end)
+
+		it("opens at the number and stays open while items are deleted", function()
+			SlashCmdList.BAGTRIAGE("slots 5")
+			assert.equal(5, BagTriageDB.lowSlots)
+			bags(6)
+			assert.is_false(shown)
+			bags(5)
+			assert.is_true(shown)
+			for free = 6, 9 do
+				bags(free)
+				assert.is_true(shown)
+			end
+			bags(4)
+			assert.is_true(shown) -- already open: not toggled shut
+		end)
+
+		it("stays closed once closed, until the bags are full or had room again", function()
+			SlashCmdList.BAGTRIAGE("slots 5")
+			bags(5)
+			shown = false
+			bags(4)
+			assert.is_false(shown)
+			bags(0)
+			assert.is_true(shown)
+			shown = false
+			bags(1)
+			bags(0)
+			assert.is_false(shown)
+			bags(6)
+			bags(5)
+			assert.is_true(shown)
+		end)
+
+		it("opens at once when the number is set with the bags already low, and turns off", function()
+			M.free[0] = 3
+			SlashCmdList.BAGTRIAGE("slots 5")
+			assert.is_true(shown)
+			SlashCmdList.BAGTRIAGE("slots off")
+			assert.is_nil(BagTriageDB.lowSlots)
+			shown = false
+			bags(0)
+			assert.is_false(shown)
+		end)
+
+		it("rejects a bad number and keeps the old one", function()
+			SlashCmdList.BAGTRIAGE("slots 5")
+			for _, bad in ipairs({ "-1", "2.5", "99", "many" }) do
+				SlashCmdList.BAGTRIAGE("slots " .. bad)
+				assert.equal(5, BagTriageDB.lowSlots)
+			end
+		end)
+
+		it("counts only bags that take any item", function()
+			M.free = { [0] = 2, [1] = 3, [2] = 10, [5] = 30 }
+			M.family[2] = 1 -- a quiver
+			assert.equal(5, ns.freeSlots())
+		end)
+
+		it("tries again when the window was kept shut, as in combat", function()
+			blocked = true
+			SlashCmdList.BAGTRIAGE("slots 5")
+			bags(5)
+			assert.equal("DeleteCheapestItem did not open its window", ns.slots.state)
+			blocked = false
+			bags(5)
+			assert.is_true(shown)
+		end)
+
+		it("says so when DeleteCheapestItem is missing or the count is secret", function()
+			SlashCmdList.DCI, _G.DCIFrame = nil, nil
+			M.free[0] = 1
+			SlashCmdList.BAGTRIAGE("slots 5")
+			assert.equal("DeleteCheapestItem not loaded", ns.slots.state)
+			_G.issecretvalue = function()
+				return true
+			end
+			ns.checkSlots()
+			assert.equal("free slots are secret right now", ns.slots.state)
+		end)
+	end)
+
 	it("writes the selftest", function()
 		SlashCmdList.BAGTRIAGE("note one")
 		badge(2318)
 		BagTriageDB.flags["i:1"] = { want = "A", from = "", role = "bank", at = 1 }
 		local st = ns.selftest.snapshot("test")
-		assert.equal("0.5.4", st.version)
+		assert.equal("0.6.0", st.version)
 		assert.equal(1, st.notes)
 		assert.equal(0, st.disenchant.recorded)
 		assert.is_true(st.tsm.found)
