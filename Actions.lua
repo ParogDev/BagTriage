@@ -26,26 +26,28 @@ end
 
 local function addSlot(bag, slot, info)
 	local action, _, flag = ns.evaluate(info.itemID, info.hyperlink, info.quality, info.isBound)
-	if not action or info.isLocked then
+	if not action or info.isLocked or flag or select(3, ns.habitOf(info.itemID, action)) then
 		return
 	end
 	local entry = { bag = bag, slot = slot, id = info.itemID, link = info.hyperlink }
-	if action.kind == "sell" and not info.hasNoValue and not flag then
-		local _, _, differs = ns.habitOf(info.itemID, action)
-		if not differs then
-			A.sell[#A.sell + 1] = entry
-		end
+	if action.kind == "sell" and not info.hasNoValue then
+		A.sell[#A.sell + 1] = entry
 	elseif action.kind == "disenchant" and not action.to and not A.skipped[info.itemID] then
 		A.disenchant[#A.disenchant + 1] = entry
 	end
 end
 
--- Fills A.sell and A.disenchant from the bags, by the same verdict as the badges. Left out of the sale: flagged
--- items, items whose habit disagrees with TSM, and items a vendor doesn't buy.
+-- Fills A.sell and A.disenchant from the bags, by the same verdict as the badges. Left out of both: flagged
+-- items and items whose habit disagrees with TSM. Left out of the sale: items a vendor doesn't buy.
 function A.collect()
 	A.sell, A.disenchant, A.state = {}, {}, "ok"
 	if not ns.db or not ns.tsmReady() then
 		A.state = "TSM_API absent"
+		return
+	end
+	if not ns.postSourceValid() then
+		-- without it every item reads "no post price", and valuable ones would go to the vendor
+		A.state = "TSM's post price source is missing or broken"
 		return
 	end
 	ns.forgetSets()
@@ -84,7 +86,8 @@ function A.sellAll()
 end
 
 -- Points the secure button at the first D item. The template uses the item only when the spell is waiting for a
--- target, so a cast that fails never equips it.
+-- target, so a cast that fails never equips it. Every attribute is for the left button (suffix 1): a right-click
+-- must not hand the slot to some other spell that waits for an item.
 function A.prepare(button)
 	if InCombatLockdown() then
 		return
@@ -92,9 +95,9 @@ function A.prepare(button)
 	A.collect()
 	local e = A.disenchant[1]
 	button:SetAttribute("type1", e and "spell" or nil)
-	button:SetAttribute("spell", DISENCHANT_SPELL)
-	button:SetAttribute("target-bag", e and e.bag)
-	button:SetAttribute("target-slot", e and e.slot)
+	button:SetAttribute("spell1", DISENCHANT_SPELL)
+	button:SetAttribute("target-bag1", e and e.bag)
+	button:SetAttribute("target-slot1", e and e.slot)
 end
 
 function A.skip()

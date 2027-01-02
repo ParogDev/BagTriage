@@ -77,6 +77,29 @@ describe("actions", function()
 		assert.equal(0, ns.actions.sellAll())
 	end)
 
+	it("never disenchants a flagged item", function()
+		BagTriageDB.flags["i:8888"] = { want = "Keep (never post)", from = "", role = "character", at = 1 }
+		ns.actions.collect()
+		assert.same({}, ns.actions.disenchant)
+	end)
+
+	it("acts on nothing while TSM doesn't know the post source", function()
+		M.merchant, M.postBroken = true, true
+		assert.equal(0, ns.actions.sellAll())
+		assert.truthy(ns.actions.state:find("post price source", 1, true))
+	end)
+
+	it("prices two suffixes of one item apart", function()
+		M.merchant = true
+		M.prices["i:9999::1"], M.prices["i:9999::2"] = nil, 5000
+		M.bags[0] = {
+			[1] = { 9999, 1, quality = 2, link = "i:9999::1" },
+			[2] = { 9999, 1, quality = 2, link = "i:9999::2" },
+		}
+		ns.actions.collect()
+		assert.same({ 1 }, slots(ns.actions.sell))
+	end)
+
 	it("aims the secure button at the D item, and at nothing once it is skipped", function()
 		local attrs = {}
 		local button = {
@@ -86,12 +109,13 @@ describe("actions", function()
 		}
 		ns.actions.prepare(button)
 		assert.equal("spell", attrs.type1)
-		assert.equal(0, attrs["target-bag"])
-		assert.equal(3, attrs["target-slot"])
+		assert.equal(0, attrs["target-bag1"])
+		assert.equal(3, attrs["target-slot1"])
+		assert.is_nil(attrs["target-slot"]) -- would serve the right button too
 		ns.actions.skip()
 		ns.actions.prepare(button)
 		assert.is_nil(attrs.type1)
-		assert.is_nil(attrs["target-slot"])
+		assert.is_nil(attrs["target-slot1"])
 		M.combat, attrs = true, {}
 		ns.actions.prepare(button)
 		assert.same({}, attrs)

@@ -106,6 +106,7 @@ function M.install()
 			return s
 					and {
 						itemID = s[1],
+						hyperlink = s.link,
 						stackCount = s[2],
 						quality = s.quality or 1,
 						isBound = s.bound == true,
@@ -120,6 +121,7 @@ function M.install()
 	}
 	M.used = {} -- { bag, slot } per UseContainerItem call
 	M.merchant = false
+	M.postBroken = false -- TSM doesn't know the post source
 	_G.C_PlayerInteractionManager = {
 		IsInteractingWithNpcOfType = function()
 			return M.merchant
@@ -242,7 +244,10 @@ function M.install()
 	}
 	_G.TSM_API = {
 		ToItemString = function(link)
-			return link:match("^(i:%d+)")
+			return link:match("^(i:%d+::%d+)") or link:match("^(i:%d+)")
+		end,
+		IsCustomPriceValid = function()
+			return M.postBroken ~= true
 		end,
 		GetGroupPathByItem = function(s)
 			return M.groups[s]

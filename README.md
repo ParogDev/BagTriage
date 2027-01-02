@@ -23,10 +23,10 @@ If TSM has an item in the wrong group, Alt+Right-click it in the bags and choose
 
 TSM prices an item by its ID and can't see that your copy is soulbound, so its Sell Groups and Destroying windows leave soulbound copies out. BagTriage puts two buttons above Baganator's backpack, shown only when there is something to do and never in combat:
 
-- **Sell S**, at a merchant: sells what is badged S, 12 items a click (the size of the buyback list). Items you flagged, and items where your habit disagrees with TSM, are left out.
+- **Sell S**, at a merchant: sells what is badged S, 12 items a click (the size of the buyback list).
 - **Disenchant**, on a character who knows the spell: disenchants the first item badged D. One click is one cast. Right-click skips that item until the next reload, for instance when your skill is too low for it.
 
-Point at a button to see what it would act on. The tooltip's Worth line says what an item brings disenchanted, at the vendor and at auction (after the 5% cut). A soulbound copy never lists an auction price.
+Both leave out items you flagged and items where your habit disagrees with TSM. Point at a button to see what it would act on. The tooltip's Worth line says what an item brings disenchanted, at the vendor and at auction (after the 5% cut). A soulbound copy never lists an auction price.
 
 ## Notes
 

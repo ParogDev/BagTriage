@@ -179,15 +179,21 @@ end
 
 local cache = {}
 
+-- Whether TSM knows the source behind Post and Sell. GetCustomPriceValue can't tell: it returns an error for an
+-- item that merely has no value, too.
+function ns.postSourceValid()
+	return tsmCall(TSM_API.IsCustomPriceValid, G.postSource) == true
+end
+
 -- path (or nil) and post value (or nil) for an item, cached for a few seconds: Baganator asks for every
--- button on every refresh.
+-- button on every refresh. Keyed by item string: two greens with one ID and different suffixes differ in price.
 function ns.lookup(itemID, itemLink)
 	local now = GetTime()
-	local c = cache[itemID]
+	local s = ns.itemString(itemID, itemLink)
+	local c = cache[s]
 	if c and now - c.t < CACHE_SECONDS then
 		return c.path, c.post, c.de, c.deClass, c.deBound, c.classID, c.vendor
 	end
-	local s = ns.itemString(itemID, itemLink)
 	local base = "i:" .. tostring(itemID)
 	local path = tsmCall(TSM_API.GetGroupPathByItem, s)
 	if path == nil and s ~= base then
@@ -212,7 +218,7 @@ function ns.lookup(itemID, itemLink)
 	local deClass = DE_CLASSES[classID] == true
 	local vendor = tsmCall(TSM_API.GetCustomPriceValue, G.vendorSource, s)
 	vendor = type(vendor) == "number" and vendor >= 1
-	cache[itemID] = {
+	cache[s] = {
 		t = now,
 		path = path,
 		post = post,
@@ -978,12 +984,13 @@ end
 
 -- What this copy is worth each way, for the tooltip: the auction only when it isn't soulbound,
 -- disenchanting only on the enchanter. Auction and disenchant are after the 5% cut. nil for no price.
-function ns.worthText(itemID, bound)
+function ns.worthText(itemID, bound, itemLink)
 	if not ns.tsmReady() or type(TSM_API.FormatMoneyString) ~= "function" then
 		return nil
 	end
+	local s = ns.itemString(itemID, itemLink)
 	local function value(source)
-		local v = tsmCall(TSM_API.GetCustomPriceValue, source, "i:" .. tostring(itemID))
+		local v = tsmCall(TSM_API.GetCustomPriceValue, source, s)
 		return type(v) == "number" and v >= 1 and tsmCall(TSM_API.FormatMoneyString, math.floor(v)) or nil
 	end
 	local classID = C_Item.GetItemInfoInstant and select(6, C_Item.GetItemInfoInstant(itemID))
@@ -1005,7 +1012,7 @@ local function onTooltip(tooltip, data)
 		quality = nil
 	end
 	local bound = tooltipBound(data)
-	local action, path, flag = ns.evaluate(data.id, nil, quality, bound)
+	local action, path, flag = ns.evaluate(data.id, data.hyperlink, quality, bound)
 	if not action then
 		return
 	end
@@ -1013,7 +1020,7 @@ local function onTooltip(tooltip, data)
 	-- the group explains the verdict only when it decided it: otherwise say the reason
 	local because = (action.inUse or not path) and action.why or path
 	tooltip:AddLine(("BagTriage: %s (%s)"):format(L.describe(action), because), k.color[1], k.color[2], k.color[3])
-	local worth = action.kind ~= "keep" and ns.worthText(data.id, bound)
+	local worth = action.kind ~= "keep" and ns.worthText(data.id, bound, data.hyperlink)
 	if worth then
 		tooltip:AddLine(worth, 1, 1, 1)
 	end
