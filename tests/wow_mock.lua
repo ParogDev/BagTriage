@@ -132,7 +132,19 @@ function M.install()
 			return true
 		end,
 	}
-	_G.C_Timer = { NewTicker = noop }
+	M.unknown, M.poisoned, M.timers, M.asked, M.loot = {}, {}, {}, {}, {}
+	_G.GetNumLootItems = function()
+		return #M.loot
+	end
+	_G.GetLootSlotLink = function(slot)
+		return M.loot[slot] or nil -- false: coins have no link
+	end
+	_G.C_Timer = {
+		NewTicker = noop,
+		After = function(_, fn)
+			M.timers[#M.timers + 1] = fn
+		end,
+	}
 	_G.CursorHasItem = function()
 		return M.cursorItem
 	end
@@ -253,6 +265,19 @@ function M.install()
 			return M.groups[s]
 		end,
 		GetCustomPriceValue = function(source, s)
+			if source == "itemquality" or source == "itemlevel" then
+				M.asked[#M.asked + 1] = source .. " " .. s
+				return not M.unknown[s] and 2 or nil
+			end
+			-- like TSM: a disenchant value asked for too early stays empty until a reload
+			if source == "dewins" or source == "debound" or source:find("destroy", 1, true) then
+				if M.unknown[s] or M.unknown[s:match("^i:%d+")] then
+					M.poisoned[s] = true
+				end
+				if M.poisoned[s] then
+					return nil
+				end
+			end
 			if source == "dewins" then
 				return M.dewins[s]
 			elseif source == "debound" then

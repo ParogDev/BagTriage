@@ -6,7 +6,7 @@ BagTriage = ns
 
 local L, G = ns.Logic, ns.Groups
 
-ns.VERSION = "0.7.0"
+ns.VERSION = "0.7.1"
 local DB_SCHEMA = 2
 -- item classes a disenchant can apply to (Enum.ItemClass Weapon, Armor)
 local DE_CLASSES = { [2] = true, [4] = true }
@@ -185,6 +185,50 @@ function ns.postSourceValid()
 	return tsmCall(TSM_API.IsCustomPriceValid, G.postSource) == true
 end
 
+-- Whether TSM knows the item well enough to be asked for `destroy`, or for a source built on it. TSM keeps the
+-- first answer until a /reload, and right after a loot that answer is "no value": its Destroying window then
+-- lists the item whatever it is worth, and dewins never wins. Quality belongs to the copy, item level to the
+-- base item; unlike `destroy`, TSM asks for both again once the item's data arrives.
+local function destroyReady(s, base)
+	return type(tsmCall(TSM_API.GetCustomPriceValue, "itemquality", s)) == "number"
+		and type(tsmCall(TSM_API.GetCustomPriceValue, "itemlevel", base)) == "number"
+end
+
+-- TSM's Destroying window asks for `destroy` itself, as soon as it knows the copy's quality. Asking about every
+-- weapon and armor in the loot window makes TSM fetch the copy and its base item before they reach the bags.
+function ns.warmLoot()
+	if not ns.tsmReady() then
+		return
+	end
+	for slot = 1, GetNumLootItems() do
+		local link = GetLootSlotLink(slot)
+		if type(link) == "string" and not isSecret(link) then
+			local itemID, _, _, _, _, classID = C_Item.GetItemInfoInstant(link)
+			if itemID and DE_CLASSES[classID] then
+				local base = "i:" .. itemID
+				tsmCall(TSM_API.GetCustomPriceValue, "itemlevel", base)
+				destroyReady(ns.itemString(itemID, link), base)
+			end
+		end
+	end
+end
+
+-- Item data that is late gets another look, a few times per item: nothing else redraws the badge by then.
+local RETRY_SECONDS, MAX_RETRIES = 0.5, 10
+local retries, retryPending = {}, false
+local function retryLater(s)
+	local n = (retries[s] or 0) + 1
+	if retryPending or n > MAX_RETRIES then
+		return
+	end
+	retries[s] = n
+	retryPending = true
+	C_Timer.After(RETRY_SECONDS, function()
+		retryPending = false
+		ns.refresh()
+	end)
+end
+
 -- path (or nil) and post value (or nil) for an item, cached for a few seconds: Baganator asks for every
 -- button on every refresh. Keyed by item string: two greens with one ID and different suffixes differ in price.
 function ns.lookup(itemID, itemLink)
@@ -210,10 +254,14 @@ function ns.lookup(itemID, itemLink)
 	local de, deBound
 	local classID = C_Item.GetItemInfoInstant and select(6, C_Item.GetItemInfoInstant(itemID))
 	if DE_CLASSES[classID] then
-		de = tsmCall(TSM_API.GetCustomPriceValue, G.deSource, s)
-		de = type(de) == "number" and de or nil
-		deBound = tsmCall(TSM_API.GetCustomPriceValue, G.deBoundSource, s)
-		deBound = type(deBound) == "number" and deBound or nil
+		if destroyReady(s, base) then
+			de = tsmCall(TSM_API.GetCustomPriceValue, G.deSource, s)
+			de = type(de) == "number" and de or nil
+			deBound = tsmCall(TSM_API.GetCustomPriceValue, G.deBoundSource, s)
+			deBound = type(deBound) == "number" and deBound or nil
+		else
+			retryLater(s)
+		end
 	end
 	local deClass = DE_CLASSES[classID] == true
 	local vendor = tsmCall(TSM_API.GetCustomPriceValue, G.vendorSource, s)
@@ -995,8 +1043,9 @@ function ns.worthText(itemID, bound, itemLink)
 	end
 	local classID = C_Item.GetItemInfoInstant and select(6, C_Item.GetItemInfoInstant(itemID))
 	local _, isEnchanter = ns.enchanter()
+	local canAsk = isEnchanter and DE_CLASSES[classID] and destroyReady(s, "i:" .. tostring(itemID))
 	return L.worthText({
-		disenchant = isEnchanter and DE_CLASSES[classID] and value(G.dustSource) or nil,
+		disenchant = canAsk and value(G.dustSource) or nil,
 		vendor = value(G.vendorSource),
 		auction = not bound and value(G.auctionSource) or nil,
 		bound = bound,
@@ -1320,6 +1369,7 @@ frame:RegisterEvent("PLAYER_LOGOUT")
 frame:RegisterEvent("SKILL_LINES_CHANGED")
 frame:RegisterEvent("EQUIPMENT_SETS_CHANGED")
 frame:RegisterEvent("PLAYER_REGEN_ENABLED")
+frame:RegisterEvent("LOOT_READY")
 for _, event in ipairs(ns.HABIT_EVENTS) do
 	frame:RegisterEvent(event)
 end
@@ -1359,6 +1409,8 @@ frame:SetScript("OnEvent", function(_, event, ...)
 		return
 	elseif event == "BAG_UPDATE_DELAYED" then
 		guard("slots", ns.checkSlots)
+	elseif event == "LOOT_READY" then
+		guard("warmLoot", ns.warmLoot)
 	elseif event == "SKILL_LINES_CHANGED" then
 		guard("professions", ns.readProfessions)
 		ns.refresh()

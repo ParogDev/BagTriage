@@ -24,6 +24,7 @@ else
 		"GetTime", "UnitName", "GetNormalizedRealmName", "GetProfessions", "GetProfessionInfo", "InCombatLockdown",
 		"IsAltKeyDown", "IsShiftKeyDown", "IsControlKeyDown", "C_Container", "CursorHasItem", "GetSendMailItem",
 		"hooksecurefunc", "C_EquipmentSet", "C_SpellBook", "C_Timer", "C_PlayerInteractionManager",
+		"GetNumLootItems", "GetLootSlotLink",
 	}
 end
 -- FrameXML and other addons' globals the generated list doesn't carry (it is built from the C API lists).

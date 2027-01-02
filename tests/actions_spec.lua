@@ -131,4 +131,52 @@ describe("actions", function()
 		assert.equal("Worth: disenchant 112c, vendor 41c, auction 184c", ns.worthText(9999, false))
 		assert.is_nil(ns.worthText(1, false))
 	end)
+
+	describe("an item TSM doesn't know yet", function()
+		-- the copy's quality, then the base item's level
+		for _, late in ipairs({ "i:8888::1", "i:8888" }) do
+			it("is not asked for a disenchant value before its data arrives: " .. late, function()
+				local link = "i:8888::1"
+				M.debound[link] = 3600
+				M.sources = { ["0.95 * destroy"] = { [link] = 3600 } }
+				M.bags[0] = { [3] = { 8888, 1, quality = 2, bound = true, link = link } }
+				M.unknown[late] = true
+				ns.actions.collect()
+				ns.worthText(8888, true, link)
+				assert.same({}, M.poisoned)
+				assert.same({}, ns.actions.disenchant)
+				assert.equal(1, #M.timers)
+
+				M.unknown = {}
+				M.timers[1]()
+				ns.actions.collect()
+				assert.same({ 3 }, slots(ns.actions.disenchant))
+				assert.equal("Worth: disenchant 3600c (soulbound: no auction)", ns.worthText(8888, true, link))
+			end)
+		end
+
+		it("has TSM fetch its data, copy and base item, while it is still in the loot window", function()
+			local instant = _G.C_Item.GetItemInfoInstant
+			_G.C_Item.GetItemInfoInstant = function(item)
+				return instant(tonumber(item) or tonumber(item:match("^i:(%d+)")))
+			end
+			M.loot = { false, "i:8888::1", "i:2318" }
+			M.unknown["i:8888::1"], M.unknown["i:8888"] = true, true
+			ns.warmLoot()
+			assert.same({ "itemlevel i:8888", "itemquality i:8888::1" }, M.asked)
+			assert.same({}, M.poisoned)
+		end)
+
+		it("is looked at again only a few times when the data never comes", function()
+			M.bags[0] = { [3] = { 8888, 1, quality = 2, bound = true } }
+			M.unknown["i:8888"] = true
+			for i = 1, 20 do
+				ns.actions.collect()
+				if M.timers[i] then
+					M.timers[i]()
+				end
+			end
+			assert.equal(10, #M.timers)
+		end)
+	end)
 end)
