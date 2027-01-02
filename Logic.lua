@@ -16,8 +16,12 @@ L.KINDS = {
 	post = { badge = "P", color = { 0.35, 0.95, 0.45 }, words = "Post" },
 	sell = { badge = "S", color = { 0.75, 0.75, 0.75 }, words = "Sell" },
 	disenchant = { badge = "D", color = { 1.00, 0.50, 0.85 }, words = "Disenchant" },
-	unknown = { badge = "?", color = { 1.00, 0.45, 0.30 }, words = "No TSM group" },
 }
+
+-- item classes (Enum.ItemClass) judged by price alone when TSM has them in no group: Weapon, Armor, Recipe.
+-- The rest is left alone: quest items, consumables, and trade goods, which include profession tools (rods).
+local GEAR = { [2] = true, [4] = true }
+local RECIPE = 9
 
 function L.split(path)
 	local out = {}
@@ -77,7 +81,35 @@ local function disenchantRoute(info, why)
 	}
 end
 
--- info: path (TSM group path or nil), quality (0 = grey), role ("bank" | "character"), has (set of this
+-- An item in no TSM group. `loose` marks a Keep that is no TSM verdict, so no habit can disagree with it.
+local function decideLoose(info, deWins, postOrSell)
+	local function leave(why)
+		return { kind = "keep", loose = true, why = why }
+	end
+	local gear = GEAR[info.class]
+	if gear and (info.quality or 0) < 2 then
+		return leave("plain gear or a tool")
+	elseif not gear and info.class ~= RECIPE then
+		return leave("not gear or a recipe")
+	elseif deWins then
+		return { kind = "disenchant", why = "worth more disenchanted" }
+	end
+	local action = postOrSell()
+	if action.kind ~= "sell" then
+		-- no group, so TSM's mail and post windows don't list it
+		action.why = "worth auctioning, by hand: in no TSM group"
+	elseif not info.vendor then
+		return leave("no vendor buys it")
+	elseif info.bound then
+		action.why = "soulbound, the vendor pays most"
+	else
+		action.why = "the vendor pays enough"
+	end
+	return action
+end
+
+-- info: path (TSM group path or nil), class (Enum.ItemClass), vendor (whether a vendor buys it; these two are
+-- read for items in no group), quality (0 = grey), role ("bank" | "character"), has (set of this
 -- character's professions), postValue (copper or nil), deGain (copper by which disenchanting beats the
 -- vendor, and the AH unless the item is soulbound, or nil), enchanter (name or nil), isEnchanter, groups.
 -- deGain counts on the enchanter only: nobody mails gear to an alt to be disenchanted.
@@ -96,15 +128,8 @@ function L.decide(info)
 		return { kind = "sell", why = "grey quality" }
 	end
 	local deWins = info.isEnchanter and type(info.deGain) == "number" and info.deGain >= 1
-	if not path then
-		-- quest rewards and dungeon drops are in no group, and are most of what an enchanter disenchants
-		if deWins then
-			return { kind = "disenchant", why = "worth more disenchanted" }
-		end
-		return { kind = "unknown", why = info.bound and "soulbound: can't be mailed or auctioned" or "not sorted yet" }
-	end
 	local posts = type(info.postValue) == "number" and info.postValue >= 1
-	if L.underAny(path, groups.stay) then
+	if path and L.underAny(path, groups.stay) then
 		return { kind = "keep", why = "stays with whoever bought it" }
 	end
 	-- one test for everything that leaves this character: worth posting goes to the Bank, the rest is sold
@@ -117,6 +142,10 @@ function L.decide(info)
 			return { kind = "post", profession = prof, why = "post price set" }
 		end
 		return { kind = "mail", to = L.BANK, profession = prof, why = "post price set: the bank posts it" }
+	end
+	if not path then
+		-- quest rewards and dungeon drops are in no group, and are most of what an enchanter disenchants
+		return decideLoose(info, deWins, postOrSell)
 	end
 	if L.underAny(path, groups.toBank) then
 		return postOrSell()
@@ -211,6 +240,20 @@ function L.describe(action)
 		return k.words .. ": mail -> " .. tostring(action.to)
 	end
 	return k.words
+end
+
+-- "Worth: disenchant 1g12s, vendor 41s (soulbound: no auction)"; the amounts come formatted. nil with no price.
+function L.worthText(w)
+	local parts = {}
+	for _, key in ipairs({ "disenchant", "vendor", "auction" }) do
+		if w[key] then
+			parts[#parts + 1] = key .. " " .. w[key]
+		end
+	end
+	if #parts == 0 then
+		return nil
+	end
+	return "Worth: " .. table.concat(parts, ", ") .. (w.bound and " (soulbound: no auction)" or "")
 end
 
 -- ---------------------------------------------------------------------------------------------------------
@@ -488,8 +531,8 @@ function L.habitDiffers(h, tsm, info)
 	end
 	info = info or {}
 	local k = tsm.kind
-	-- an item in no TSM group has no TSM action to disagree with: the "?" badge already says so
-	if k == "unknown" then
+	-- left alone for want of a rule: no TSM action to disagree with
+	if tsm.loose then
 		return false
 	end
 	if h.kind == "keep" then

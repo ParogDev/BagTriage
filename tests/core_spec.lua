@@ -40,7 +40,7 @@ describe("BagTriage", function()
 		assert.equal("B", badge(2318))
 		assert.equal("M", badge(4306))
 		assert.equal("M", badge(9999))
-		assert.equal("?", badge(1234))
+		assert.equal("K", badge(1234)) -- no group, no class: left alone
 		assert.equal("S", badge(1234, 0))
 		SlashCmdList.BAGTRIAGE("bank")
 		assert.equal("bank", ns.role())
@@ -220,7 +220,7 @@ describe("BagTriage", function()
 		M.debound["i:8888"] = 3600 -- beats the vendor; dewins says nothing
 		ns = M.loadAddon(".", nil)
 		assert.equal("disenchant", ns.evaluate(8888, nil, 3, true).kind)
-		assert.equal("unknown", ns.evaluate(8888, nil, 3, false).kind)
+		assert.equal("sell", ns.evaluate(8888, nil, 3, false).kind)
 		_G.C_Item.GetItemQualityByID = function()
 			return 3
 		end
@@ -241,7 +241,7 @@ describe("BagTriage", function()
 		data.id = 7777
 		lines = {}
 		M.tooltipHook(tooltip, data)
-		assert.equal("BagTriage: No TSM group (soulbound: can't be mailed or auctioned)", lines[1])
+		assert.equal("BagTriage: Keep (not gear or a recipe)", lines[1])
 	end)
 
 	it("keeps gear in an equipment set, and follows the sets when they change", function()
@@ -468,7 +468,7 @@ describe("BagTriage", function()
 		badge(2318)
 		BagTriageDB.flags["i:1"] = { want = "A", from = "", role = "bank", at = 1 }
 		local st = ns.selftest.snapshot("test")
-		assert.equal("0.6.0", st.version)
+		assert.equal("0.7.0", st.version)
 		assert.equal(1, st.notes)
 		assert.equal(0, st.disenchant.recorded)
 		assert.is_true(st.tsm.found)

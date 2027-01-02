@@ -55,6 +55,14 @@ function M.install()
 	M.groups = {} -- itemString -> path
 	M.prices = {} -- itemString -> post value
 	M.dewins = {} -- itemString -> dewins value
+	-- any other source -> itemString -> value; a vendor buys everything unless a test says otherwise
+	M.sources = {
+		vendorsell = setmetatable({}, {
+			__index = function()
+				return 41
+			end,
+		}),
+	}
 	M.debound = {} -- itemString -> debound value
 	M.equipped = {} -- itemID -> worn
 	M.sets = {} -- equipment set ID -> slot -> itemID
@@ -95,9 +103,36 @@ function M.install()
 		end,
 		GetContainerItemInfo = function(bag, slot)
 			local s = M.bags[bag] and M.bags[bag][slot]
-			return s and { itemID = s[1], stackCount = s[2] } or nil
+			return s
+					and {
+						itemID = s[1],
+						hyperlink = s.link,
+						stackCount = s[2],
+						quality = s.quality or 1,
+						isBound = s.bound == true,
+						hasNoValue = s.noValue == true,
+						isLocked = false,
+					}
+				or nil
+		end,
+		UseContainerItem = function(bag, slot)
+			M.used[#M.used + 1] = { bag, slot }
 		end,
 	}
+	M.used = {} -- { bag, slot } per UseContainerItem call
+	M.merchant = false
+	M.postBroken = false -- TSM doesn't know the post source
+	_G.C_PlayerInteractionManager = {
+		IsInteractingWithNpcOfType = function()
+			return M.merchant
+		end,
+	}
+	_G.C_SpellBook = {
+		IsSpellKnown = function()
+			return true
+		end,
+	}
+	_G.C_Timer = { NewTicker = noop }
 	_G.CursorHasItem = function()
 		return M.cursorItem
 	end
@@ -196,7 +231,7 @@ function M.install()
 	_G.IsControlKeyDown = function()
 		return false
 	end
-	_G.Enum = { TooltipDataType = { Item = 0 } }
+	_G.Enum = { TooltipDataType = { Item = 0 }, PlayerInteractionType = { Merchant = 5 } }
 	_G.TooltipDataProcessor = {
 		AddTooltipPostCall = function(_, fn)
 			M.tooltipHook = fn
@@ -209,7 +244,10 @@ function M.install()
 	}
 	_G.TSM_API = {
 		ToItemString = function(link)
-			return link:match("^(i:%d+)")
+			return link:match("^(i:%d+::%d+)") or link:match("^(i:%d+)")
+		end,
+		IsCustomPriceValid = function()
+			return M.postBroken ~= true
 		end,
 		GetGroupPathByItem = function(s)
 			return M.groups[s]
@@ -220,7 +258,13 @@ function M.install()
 			elseif source == "debound" then
 				return M.debound[s]
 			end
+			if source ~= "post" then
+				return M.sources[source] and M.sources[source][s]
+			end
 			return M.prices[s]
+		end,
+		FormatMoneyString = function(v)
+			return v .. "c"
 		end,
 		GetGroupPaths = function(result)
 			local seen = {}
@@ -259,7 +303,7 @@ end
 -- PLAYER_LOGIN the way the client does.
 function M.loadAddon(dir, saved)
 	local ns = {}
-	for _, f in ipairs({ "Groups.lua", "Logic.lua", "Core.lua" }) do
+	for _, f in ipairs({ "Groups.lua", "Logic.lua", "Core.lua", "Actions.lua" }) do
 		local chunk, err = loadfile(dir .. "/" .. f)
 		assert(chunk, err)
 		chunk("BagTriage", ns)

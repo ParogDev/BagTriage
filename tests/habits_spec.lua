@@ -87,8 +87,7 @@ describe("habit logic", function()
 		}))
 		assert.is_false(L.habitDiffers(nil, { kind = "post" }, {}))
 		-- no TSM group, no TSM action to disagree with
-		assert.is_false(L.habitDiffers(keep, { kind = "unknown" }, {}))
-		assert.is_false(L.habitDiffers({ kind = "sell" }, { kind = "unknown" }, {}))
+		assert.is_false(L.habitDiffers({ kind = "sell" }, { kind = "keep", loose = true }, {}))
 		-- banking yourself what TSM mails to the Bank character is a disagreement worth a dot
 		assert.is_true(L.habitDiffers({ kind = "bank" }, { kind = "mail", to = L.BANK }, { role = "character" }))
 	end)

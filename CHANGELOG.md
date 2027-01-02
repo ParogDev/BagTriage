@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.7.0
+
+- Two buttons above Baganator's backpack do what the badges say, soulbound copies included: **Sell S** at a merchant (12 items a click, so everything can be bought back) and **Disenchant** on the enchanter (one click, one item; right-click skips the item until the next reload). Point at a button to see its list.
+- Both buttons leave out items you flagged and items where your habit disagrees with TSM. They do nothing when TSM doesn't know the `post` price source.
+- Two greens with the same name and different suffixes are priced apart.
+- No more `?` badge. Green or better gear and recipes in no TSM group are judged by price like the rest: disenchant, auction or vendor. Quest items, consumables, trade goods and plain tools in no group show `K` and are left alone.
+- Gear in any of your equipment sets is never sold, disenchanted or badged for mail. The buttons read the sets again before every click.
+- The tooltip says what an item is worth disenchanted, at the vendor and at auction. A soulbound copy never lists an auction price. The `You: ...` counts show only when they disagree with the badge.
+- New file `Actions.lua`: restart the game client after updating.
+
 ## 0.6.0
 
 - `/bagtriage slots 5` opens DeleteCheapestItem's list when you are down to 5 free bag slots, and leaves it open until you close it. Off by default. If you close it, it comes back when the bags are full, or the next time they run low.
