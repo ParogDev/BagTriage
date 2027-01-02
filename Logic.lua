@@ -213,6 +213,20 @@ function L.describe(action)
 	return k.words
 end
 
+-- "Worth: disenchant 1g12s, vendor 41s (soulbound: no auction)"; the amounts come formatted. nil with no price.
+function L.worthText(w)
+	local parts = {}
+	for _, key in ipairs({ "disenchant", "vendor", "auction" }) do
+		if w[key] then
+			parts[#parts + 1] = key .. " " .. w[key]
+		end
+	end
+	if #parts == 0 then
+		return nil
+	end
+	return "Worth: " .. table.concat(parts, ", ") .. (w.bound and " (soulbound: no auction)" or "")
+end
+
 -- ---------------------------------------------------------------------------------------------------------
 -- Flags: BagTriageDB.flags["i:<itemID>"] = { want, from, role, at }. tools/tsm/flags.py in the scaffolding
 -- reads this shape; keep it exactly.

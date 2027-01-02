@@ -23,13 +23,13 @@ else
 		"CreateFrame", "C_AddOns", "C_Item", "GetBuildInfo", "WOW_PROJECT_ID", "issecretvalue", "date", "time",
 		"GetTime", "UnitName", "GetNormalizedRealmName", "GetProfessions", "GetProfessionInfo", "InCombatLockdown",
 		"IsAltKeyDown", "IsShiftKeyDown", "IsControlKeyDown", "C_Container", "CursorHasItem", "GetSendMailItem",
-		"hooksecurefunc", "C_EquipmentSet",
+		"hooksecurefunc", "C_EquipmentSet", "C_SpellBook", "C_Timer", "C_PlayerInteractionManager",
 	}
 end
 -- FrameXML and other addons' globals the generated list doesn't carry (it is built from the C API lists).
 for _, g in ipairs({
 	"DEFAULT_CHAT_FRAME", "UIParent", "MenuUtil", "TooltipDataProcessor", "Enum", "Baganator", "TSM_API",
-	"Constants", "StaticPopup_Show", "ACCEPT", "CANCEL", "ATTACHMENTS_MAX_SEND", "DCIFrame",
+	"Constants", "StaticPopup_Show", "ACCEPT", "CANCEL", "ATTACHMENTS_MAX_SEND", "DCIFrame", "GameTooltip",
 }) do
 	read_globals[#read_globals + 1] = g
 end

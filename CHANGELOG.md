@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.0
+
+- Two buttons above Baganator's backpack do what the badges say, soulbound copies included: **Sell S** at a merchant (12 items a click, so everything can be bought back) and **Disenchant** on the enchanter (one click, one item; right-click skips the item until the next reload). Point at a button to see its list.
+- Sell S leaves out items you flagged and items where your habit disagrees with TSM.
+- Hold Alt over an item to see what it is worth disenchanted, at the vendor and at auction. A soulbound copy never lists an auction price.
+- New file `Actions.lua`: restart the game client after updating.
+
 ## 0.6.0
 
 - `/bagtriage slots 5` opens DeleteCheapestItem's list when you are down to 5 free bag slots, and leaves it open until you close it. Off by default. If you close it, it comes back when the bags are full, or the next time they run low.

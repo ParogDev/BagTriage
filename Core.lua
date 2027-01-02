@@ -6,7 +6,7 @@ BagTriage = ns
 
 local L, G = ns.Logic, ns.Groups
 
-ns.VERSION = "0.6.0"
+ns.VERSION = "0.7.0"
 local DB_SCHEMA = 2
 -- item classes a disenchant can apply to (Enum.ItemClass Weapon, Armor)
 local DE_CLASSES = { [2] = true, [4] = true }
@@ -328,6 +328,9 @@ end
 
 function ns.refresh()
 	cache = {}
+	if ns.actions then
+		ns.actions.dirty = true
+	end
 	if Baganator and Baganator.API and Baganator.API.RequestItemButtonsRefresh then
 		local reason = Baganator.Constants and Baganator.Constants.RefreshReason
 		pcall(Baganator.API.RequestItemButtonsRefresh, reason and { reason.ItemWidgets } or nil)
@@ -949,6 +952,26 @@ local function tooltipBound(data)
 	return false
 end
 
+-- What this copy is worth each way, for the tooltip while Alt is held: the auction only when it isn't
+-- soulbound, disenchanting only on the enchanter. Auction and disenchant are after the 5% cut. nil for no price.
+function ns.worthText(itemID, bound)
+	if not ns.tsmReady() or type(TSM_API.FormatMoneyString) ~= "function" then
+		return nil
+	end
+	local function value(source)
+		local v = tsmCall(TSM_API.GetCustomPriceValue, source, "i:" .. tostring(itemID))
+		return type(v) == "number" and v >= 1 and tsmCall(TSM_API.FormatMoneyString, math.floor(v)) or nil
+	end
+	local classID = C_Item.GetItemInfoInstant and select(6, C_Item.GetItemInfoInstant(itemID))
+	local _, isEnchanter = ns.enchanter()
+	return L.worthText({
+		disenchant = isEnchanter and DE_CLASSES[classID] and value(G.dustSource) or nil,
+		vendor = value(G.vendorSource),
+		auction = not bound and value(G.auctionSource) or nil,
+		bound = bound,
+	})
+end
+
 local function onTooltip(tooltip, data)
 	if type(data) ~= "table" or isSecret(data.id) or type(data.id) ~= "number" or not tooltip.AddLine then
 		return
@@ -957,7 +980,8 @@ local function onTooltip(tooltip, data)
 	if isSecret(quality) then
 		quality = nil
 	end
-	local action, path, flag = ns.evaluate(data.id, nil, quality, tooltipBound(data))
+	local bound = tooltipBound(data)
+	local action, path, flag = ns.evaluate(data.id, nil, quality, bound)
 	if not action then
 		return
 	end
@@ -965,6 +989,10 @@ local function onTooltip(tooltip, data)
 	-- the group explains the verdict only when it decided it: otherwise say the reason
 	local because = (action.inUse or not path) and action.why or path
 	tooltip:AddLine(("BagTriage: %s (%s)"):format(L.describe(action), because), k.color[1], k.color[2], k.color[3])
+	local worth = IsAltKeyDown() and action.kind ~= "keep" and ns.worthText(data.id, bound)
+	if worth then
+		tooltip:AddLine(worth, 1, 1, 1)
+	end
 	if flag then
 		tooltip:AddLine("Flagged: should be in " .. tostring(flag.want), FLAG_COLOR[1], FLAG_COLOR[2], FLAG_COLOR[3])
 	end
@@ -1090,6 +1118,7 @@ function selftest.snapshot(phase)
 			state = ns.slots.state,
 			deleteCheapestItem = SlashCmdList.DCI ~= nil,
 		},
+		actions = ns.actions and ns.actions.status(),
 		counters = ns.counters,
 		recent = ns.recent,
 		lastError = selftest.lastError,

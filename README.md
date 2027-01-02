@@ -16,6 +16,15 @@ The tooltip says the same in words, with the group path, or the reason when no g
 
 If TSM has an item in the wrong group, Alt+Right-click it in the bags and choose **TSM: wrong category...**, then the group it belongs in. The item gets a red `!` and the flag is saved in `BagTriageDB.flags`. Once TSM has the item in that group, the flag clears itself. BagTriage never changes TSM.
 
+## Buttons
+
+TSM prices an item by its ID and can't see that your copy is soulbound, so its Sell Groups and Destroying windows leave soulbound copies out. BagTriage puts two buttons above Baganator's backpack, shown only when there is something to do and never in combat:
+
+- **Sell S**, at a merchant: sells what is badged S, 12 items a click (the size of the buyback list). Items you flagged, and items where your habit disagrees with TSM, are left out.
+- **Disenchant**, on a character who knows the spell: disenchants the first item badged D. One click is one cast. Right-click skips that item until the next reload, for instance when your skill is too low for it.
+
+Point at a button to see what it would act on. Hold Alt over an item to see what it is worth disenchanted, at the vendor and at auction (after the 5% cut). A soulbound copy never lists an auction price.
+
 ## Notes
 
 To write something down for later (a wrong badge, a group that should change, an idea), Alt+Right-click the item and choose **Add a note for Claude...**, or type `/bagtriage note <text>`. Shift-click an item into that line to tie the note to it. A note saves the item's name, TSM group and badge with your text in `BagTriageDB.notes`, so it still makes sense when you read it outside the game. The file is written at the next `/reload` or logout. The item's tooltip shows its latest note. `/bagtriage notes` lists them all, and `/bagtriage notes clear` empties the list once you've dealt with them.
