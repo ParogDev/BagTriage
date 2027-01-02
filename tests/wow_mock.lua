@@ -55,7 +55,14 @@ function M.install()
 	M.groups = {} -- itemString -> path
 	M.prices = {} -- itemString -> post value
 	M.dewins = {} -- itemString -> dewins value
-	M.sources = {} -- any other source -> itemString -> value
+	-- any other source -> itemString -> value; a vendor buys everything unless a test says otherwise
+	M.sources = {
+		vendorsell = setmetatable({}, {
+			__index = function()
+				return 41
+			end,
+		}),
+	}
 	M.debound = {} -- itemString -> debound value
 	M.equipped = {} -- itemID -> worn
 	M.sets = {} -- equipment set ID -> slot -> itemID

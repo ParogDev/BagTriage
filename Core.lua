@@ -185,7 +185,7 @@ function ns.lookup(itemID, itemLink)
 	local now = GetTime()
 	local c = cache[itemID]
 	if c and now - c.t < CACHE_SECONDS then
-		return c.path, c.post, c.de, c.deClass, c.deBound
+		return c.path, c.post, c.de, c.deClass, c.deBound, c.classID, c.vendor
 	end
 	local s = ns.itemString(itemID, itemLink)
 	local base = "i:" .. tostring(itemID)
@@ -210,8 +210,19 @@ function ns.lookup(itemID, itemLink)
 		deBound = type(deBound) == "number" and deBound or nil
 	end
 	local deClass = DE_CLASSES[classID] == true
-	cache[itemID] = { t = now, path = path, post = post, de = de, deClass = deClass, deBound = deBound }
-	return path, post, de, deClass, deBound
+	local vendor = tsmCall(TSM_API.GetCustomPriceValue, G.vendorSource, s)
+	vendor = type(vendor) == "number" and vendor >= 1
+	cache[itemID] = {
+		t = now,
+		path = path,
+		post = post,
+		de = de,
+		deClass = deClass,
+		deBound = deBound,
+		classID = classID,
+		vendor = vendor,
+	}
+	return path, post, de, deClass, deBound, classID, vendor
 end
 
 -- The enchanter: the Enchanting crafter when one is set, this character when it has Enchanting, else the
@@ -256,22 +267,33 @@ local function crafter(prof)
 end
 
 -- itemID -> true for everything in one of this character's equipment sets. Built on first use, and again after
--- EQUIPMENT_SETS_CHANGED; not remembered while the client reports no sets, as early in a login.
+-- EQUIPMENT_SETS_CHANGED; not remembered while the client reports no sets, as early in a login. A set the client
+-- won't list makes all gear count as in a set: better to sell nothing than a piece of it.
 local setItems
-local function inEquipmentSet(itemID)
+local function inEquipmentSet(itemID, isGear)
 	if not setItems then
 		local ids = C_EquipmentSet.GetEquipmentSetIDs()
 		if #ids == 0 then
 			return false
 		end
-		setItems = {}
+		local items = {}
 		for _, setID in ipairs(ids) do
-			for _, id in pairs(C_EquipmentSet.GetItemIDs(setID) or {}) do
-				setItems[id] = true
+			local list = C_EquipmentSet.GetItemIDs(setID)
+			if not list then
+				return isGear
+			end
+			for _, id in pairs(list) do
+				items[id] = true
 			end
 		end
+		setItems = items
 	end
 	return setItems[itemID] == true
+end
+
+-- The sell and disenchant buttons read the sets afresh before they act.
+function ns.forgetSets()
+	setItems = nil
 end
 
 function ns.onSetsChanged()
@@ -285,7 +307,7 @@ function ns.evaluate(itemID, itemLink, quality, bound)
 	if not ns.tsmReady() or type(itemID) ~= "number" then
 		return nil
 	end
-	local path, post, de, deClass, deBound = ns.lookup(itemID, itemLink)
+	local path, post, de, deClass, deBound, classID, vendor = ns.lookup(itemID, itemLink)
 	local gain = de
 	if bound then
 		gain = deBound
@@ -298,6 +320,8 @@ function ns.evaluate(itemID, itemLink, quality, bound)
 	local enchanter, isEnchanter = ns.enchanter()
 	local action = L.decide({
 		path = path,
+		class = classID,
+		vendor = vendor,
 		quality = quality,
 		role = ns.role(),
 		has = ns.has or {},
@@ -306,7 +330,7 @@ function ns.evaluate(itemID, itemLink, quality, bound)
 		me = ns.playerName(),
 		deGain = gain,
 		bound = bound,
-		inUse = (worn and bound) or inEquipmentSet(itemID),
+		inUse = (worn and bound) or inEquipmentSet(itemID, deClass),
 		enchanter = enchanter,
 		isEnchanter = isEnchanter,
 		groups = G,
@@ -952,8 +976,8 @@ local function tooltipBound(data)
 	return false
 end
 
--- What this copy is worth each way, for the tooltip while Alt is held: the auction only when it isn't
--- soulbound, disenchanting only on the enchanter. Auction and disenchant are after the 5% cut. nil for no price.
+-- What this copy is worth each way, for the tooltip: the auction only when it isn't soulbound,
+-- disenchanting only on the enchanter. Auction and disenchant are after the 5% cut. nil for no price.
 function ns.worthText(itemID, bound)
 	if not ns.tsmReady() or type(TSM_API.FormatMoneyString) ~= "function" then
 		return nil
@@ -989,7 +1013,7 @@ local function onTooltip(tooltip, data)
 	-- the group explains the verdict only when it decided it: otherwise say the reason
 	local because = (action.inUse or not path) and action.why or path
 	tooltip:AddLine(("BagTriage: %s (%s)"):format(L.describe(action), because), k.color[1], k.color[2], k.color[3])
-	local worth = IsAltKeyDown() and action.kind ~= "keep" and ns.worthText(data.id, bound)
+	local worth = action.kind ~= "keep" and ns.worthText(data.id, bound)
 	if worth then
 		tooltip:AddLine(worth, 1, 1, 1)
 	end
@@ -997,7 +1021,8 @@ local function onTooltip(tooltip, data)
 		tooltip:AddLine("Flagged: should be in " .. tostring(flag.want), FLAG_COLOR[1], FLAG_COLOR[2], FLAG_COLOR[3])
 	end
 	local rec, h, differs = ns.habitOf(data.id, action)
-	local said = L.habitText(rec)
+	-- the counts only when they disagree with the verdict: otherwise they are noise
+	local said = differs and L.habitText(rec)
 	if said then
 		tooltip:AddLine(said, HABIT_TEXT_COLOR[1], HABIT_TEXT_COLOR[2], HABIT_TEXT_COLOR[3], true)
 	end

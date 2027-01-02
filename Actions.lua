@@ -48,6 +48,7 @@ function A.collect()
 		A.state = "TSM_API absent"
 		return
 	end
+	ns.forgetSets()
 	for bag = 0, lastBag() do
 		local slots = C_Container.GetContainerNumSlots(bag)
 		for slot = 1, not isSecret(slots) and tonumber(slots) or 0 do
@@ -127,6 +128,9 @@ local function showList(button, title, list, hint)
 		GameTooltip:AddLine(("and %d more"):format(#list - SELL_MAX))
 	end
 	GameTooltip:AddLine(hint, 0.8, 0.8, 0.65, true)
+	if #C_EquipmentSet.GetEquipmentSetIDs() == 0 then
+		GameTooltip:AddLine("You have no equipment sets: only worn gear is protected.", 1, 0.3, 0.3, true)
+	end
 	GameTooltip:Show()
 end
 

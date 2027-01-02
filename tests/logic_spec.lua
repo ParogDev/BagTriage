@@ -23,10 +23,45 @@ describe("decide", function()
 		assert.equal("sell", decide({ path = "Materials`Leatherworking", role = "bank", quality = 0 }).kind)
 	end)
 
-	it("marks an item in no group as unknown", function()
-		local a = decide({ path = nil, role = "character" })
-		assert.equal("unknown", a.kind)
-		assert.equal("?", L.KINDS[a.kind].badge)
+	it("judges gear and recipes in no group by price, and leaves the rest alone", function()
+		local function loose(t)
+			t.role = t.role or "character"
+			if t.vendor == nil then
+				t.vendor = true
+			end
+			return decide(t).kind
+		end
+		assert.equal("sell", loose({ class = 4, quality = 2, bound = true, postValue = 500 }))
+		assert.equal("sell", loose({ class = 2, quality = 2 }))
+		assert.equal("mail", loose({ class = 4, quality = 2, postValue = 500 }))
+		assert.equal("post", loose({ class = 9, postValue = 500, role = "bank" }))
+		assert.equal("sell", loose({ class = 9, bound = true }))
+		assert.equal("disenchant", loose({ class = 4, quality = 3, bound = true, deGain = 9, isEnchanter = true }))
+		assert.equal("keep", loose({ class = 4, quality = 2, bound = true, vendor = false }))
+		assert.equal("keep", loose({ class = 2, quality = 1 })) -- a skinning knife
+		assert.equal("keep", loose({ class = 7 })) -- an enchanting rod
+		assert.equal("keep", loose({ class = 12 })) -- a quest item
+		assert.equal("keep", loose({})) -- class not known yet
+	end)
+
+	it("never touches set or worn gear, whatever it is worth", function()
+		for _, path in ipairs({ "BoE gear", "To the enchanter", false }) do
+			for _, bound in ipairs({ true, false }) do
+				local a = decide({
+					path = path or nil,
+					class = 4,
+					quality = 3,
+					vendor = true,
+					role = "character",
+					bound = bound,
+					inUse = true,
+					postValue = 500,
+					deGain = 500,
+					isEnchanter = true,
+				})
+				assert.equal("keep", a.kind)
+			end
+		end
 	end)
 
 	it("posts or sells profession materials on the bank by the post price", function()
@@ -57,12 +92,19 @@ describe("decide", function()
 
 	it("disenchants on the enchanter when that wins, grouped or not", function()
 		for _, path in ipairs({ "BoE gear", false }) do
-			local a =
-				decide({ path = path or nil, role = "character", postValue = 500, deGain = 66, isEnchanter = true })
+			local a = decide({
+				path = path or nil,
+				class = 4,
+				quality = 2,
+				role = "character",
+				deGain = 66,
+				isEnchanter = true,
+			})
 			assert.equal("Disenchant", L.describe(a))
 			assert.equal("D", L.KINDS[a.kind].badge)
 		end
-		assert.equal("unknown", decide({ role = "character", deGain = 0.5, isEnchanter = true }).kind)
+		local close = { class = 4, quality = 2, vendor = true, role = "character", deGain = 0.5, isEnchanter = true }
+		assert.equal("sell", decide(close).kind)
 	end)
 
 	it("changes nothing off the enchanter when disenchanting wins", function()
@@ -73,7 +115,7 @@ describe("decide", function()
 		assert.equal("mail", off({ path = "BoE gear", role = "character", postValue = 500 }))
 		assert.equal("sell", off({ path = "BoE gear", role = "character" }))
 		assert.equal("post", off({ path = "BoE gear", role = "bank", postValue = 5 }))
-		assert.equal("unknown", off({ role = "character" }))
+		assert.equal("sell", off({ class = 4, quality = 2, vendor = true, role = "character" }))
 	end)
 
 	it("routes the enchanter group to the enchanter whatever dewins says", function()

@@ -46,7 +46,7 @@ ns.Groups = {
 	deSource = "dewins",
 	-- the same against the vendor alone, for soulbound items: they can't be auctioned
 	deBoundSource = "debound",
-	-- what the tooltip lists while Alt is held: dust and auction after the 5% cut, and the vendor
+	-- what the tooltip's Worth line lists: dust and auction after the 5% cut, and the vendor
 	dustSource = "0.95 * destroy",
 	auctionSource = "ahnet",
 	vendorSource = "vendorsell",

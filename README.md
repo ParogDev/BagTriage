@@ -10,7 +10,10 @@ A WoW: Forever addon for [Baganator](https://github.com/plusmouse/Baganator) and
 | P | Post: the Bank character posts it |
 | S | Sell to a vendor (grey, no `post` price, or soulbound) |
 | D | Disenchant: on a character with Enchanting, a weapon or armor piece worth more disenchanted (TSM custom sources `dewins`, and `debound` for soulbound items) |
-| ? | In no TSM group |
+
+Green or better gear and recipes in no TSM group are judged by price: disenchant, auction or vendor, whichever pays most. Everything else in no group (quest items, consumables, trade goods, plain tools) shows K and is left alone.
+
+Gear in an equipment set always shows K, so save a set for each spec you play: anything you leave out of your sets can be badged for sale or disenchanting.
 
 The tooltip says the same in words, with the group path, or the reason when no group decided it.
 
@@ -23,7 +26,7 @@ TSM prices an item by its ID and can't see that your copy is soulbound, so its S
 - **Sell S**, at a merchant: sells what is badged S, 12 items a click (the size of the buyback list). Items you flagged, and items where your habit disagrees with TSM, are left out.
 - **Disenchant**, on a character who knows the spell: disenchants the first item badged D. One click is one cast. Right-click skips that item until the next reload, for instance when your skill is too low for it.
 
-Point at a button to see what it would act on. Hold Alt over an item to see what it is worth disenchanted, at the vendor and at auction (after the 5% cut). A soulbound copy never lists an auction price.
+Point at a button to see what it would act on. The tooltip's Worth line says what an item brings disenchanted, at the vendor and at auction (after the 5% cut). A soulbound copy never lists an auction price.
 
 ## Notes
 
@@ -33,7 +36,7 @@ To write something down for later (a wrong badge, a group that should change, an
 
 BagTriage watches what you do with your items on each character and counts it: banked, mailed (and to whom), used, vendored, posted, crafted with, destroyed, disenchanted. A loss from your bags is named by what was open at the time (bank, vendor, auction house, trade, a profession window) or what just happened (a delete, a disenchant, a quest turn-in, equipping it). With nothing open, it counts as used only right after you cast something (drinking, eating, bandaging, applying a poison); a loss nothing explains is not counted. Mail counts once the send succeeds. In instances, where the client hides item details, counting starts over once they are readable again.
 
-Doing the same thing three times makes a habit. When your habit disagrees with what TSM does with the item, it gets a small yellow dot in the bottom-left corner, and the tooltip says so:
+Doing the same thing three times makes a habit. When your habit disagrees with what TSM does with the item, it gets a small yellow dot in the bottom-left corner, and the tooltip says so (the counts show only then):
 
 ```
 You: used 4, banked 1

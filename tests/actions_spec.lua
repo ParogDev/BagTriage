@@ -37,6 +37,28 @@ describe("actions", function()
 		assert.same({ 3 }, slots(ns.actions.disenchant))
 	end)
 
+	it("sells and disenchants no piece of an equipment set, read afresh before each click", function()
+		M.merchant = true
+		M.classes[7777] = 4
+		ns.actions.collect()
+		assert.same({ 1, 5 }, slots(ns.actions.sell)) -- soulbound gear in no group is sold on price
+		-- saved a moment ago, before any event reached the addon
+		M.sets = { [0] = { [5] = 9999, [7] = 8888 }, [1] = { [5] = 7777 } }
+		assert.equal(0, ns.actions.sellAll())
+		ns.actions.collect()
+		assert.same({}, ns.actions.disenchant)
+	end)
+
+	it("acts on no gear while the client won't list a set", function()
+		M.merchant = true
+		M.sets = { [0] = { [5] = 1 } }
+		_G.C_EquipmentSet.GetItemIDs = function()
+			return nil
+		end
+		assert.equal(0, ns.actions.sellAll())
+		assert.same({}, ns.actions.disenchant)
+	end)
+
 	it("sells only at a merchant", function()
 		assert.equal(0, ns.actions.sellAll())
 		assert.same({}, M.used)
