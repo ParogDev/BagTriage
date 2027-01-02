@@ -194,6 +194,25 @@ local function destroyReady(s, base)
 		and type(tsmCall(TSM_API.GetCustomPriceValue, "itemlevel", base)) == "number"
 end
 
+-- TSM's Destroying window asks for `destroy` itself, as soon as it knows the copy's quality. Asking about every
+-- weapon and armor in the loot window makes TSM fetch the copy and its base item before they reach the bags.
+function ns.warmLoot()
+	if not ns.tsmReady() then
+		return
+	end
+	for slot = 1, GetNumLootItems() do
+		local link = GetLootSlotLink(slot)
+		if type(link) == "string" and not isSecret(link) then
+			local itemID, _, _, _, _, classID = C_Item.GetItemInfoInstant(link)
+			if itemID and DE_CLASSES[classID] then
+				local base = "i:" .. itemID
+				tsmCall(TSM_API.GetCustomPriceValue, "itemlevel", base)
+				destroyReady(ns.itemString(itemID, link), base)
+			end
+		end
+	end
+end
+
 -- Item data that is late gets another look, a few times per item: nothing else redraws the badge by then.
 local RETRY_SECONDS, MAX_RETRIES = 0.5, 10
 local retries, retryPending = {}, false
@@ -1350,6 +1369,7 @@ frame:RegisterEvent("PLAYER_LOGOUT")
 frame:RegisterEvent("SKILL_LINES_CHANGED")
 frame:RegisterEvent("EQUIPMENT_SETS_CHANGED")
 frame:RegisterEvent("PLAYER_REGEN_ENABLED")
+frame:RegisterEvent("LOOT_READY")
 for _, event in ipairs(ns.HABIT_EVENTS) do
 	frame:RegisterEvent(event)
 end
@@ -1389,6 +1409,8 @@ frame:SetScript("OnEvent", function(_, event, ...)
 		return
 	elseif event == "BAG_UPDATE_DELAYED" then
 		guard("slots", ns.checkSlots)
+	elseif event == "LOOT_READY" then
+		guard("warmLoot", ns.warmLoot)
 	elseif event == "SKILL_LINES_CHANGED" then
 		guard("professions", ns.readProfessions)
 		ns.refresh()

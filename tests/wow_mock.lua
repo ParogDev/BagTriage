@@ -132,7 +132,13 @@ function M.install()
 			return true
 		end,
 	}
-	M.unknown, M.poisoned, M.timers = {}, {}, {}
+	M.unknown, M.poisoned, M.timers, M.asked, M.loot = {}, {}, {}, {}, {}
+	_G.GetNumLootItems = function()
+		return #M.loot
+	end
+	_G.GetLootSlotLink = function(slot)
+		return M.loot[slot] or nil -- false: coins have no link
+	end
 	_G.C_Timer = {
 		NewTicker = noop,
 		After = function(_, fn)
@@ -260,6 +266,7 @@ function M.install()
 		end,
 		GetCustomPriceValue = function(source, s)
 			if source == "itemquality" or source == "itemlevel" then
+				M.asked[#M.asked + 1] = source .. " " .. s
 				return not M.unknown[s] and 2 or nil
 			end
 			-- like TSM: a disenchant value asked for too early stays empty until a reload

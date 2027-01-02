@@ -155,6 +155,18 @@ describe("actions", function()
 			end)
 		end
 
+		it("has TSM fetch its data, copy and base item, while it is still in the loot window", function()
+			local instant = _G.C_Item.GetItemInfoInstant
+			_G.C_Item.GetItemInfoInstant = function(item)
+				return instant(tonumber(item) or tonumber(item:match("^i:(%d+)")))
+			end
+			M.loot = { false, "i:8888::1", "i:2318" }
+			M.unknown["i:8888::1"], M.unknown["i:8888"] = true, true
+			ns.warmLoot()
+			assert.same({ "itemlevel i:8888", "itemquality i:8888::1" }, M.asked)
+			assert.same({}, M.poisoned)
+		end)
+
 		it("is looked at again only a few times when the data never comes", function()
 			M.bags[0] = { [3] = { 8888, 1, quality = 2, bound = true } }
 			M.unknown["i:8888"] = true

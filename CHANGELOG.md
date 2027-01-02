@@ -3,6 +3,7 @@
 ## 0.7.1
 
 - BagTriage no longer asks TSM what a freshly looted item is worth disenchanted before TSM knows the item. TSM kept that empty answer until the next reload, so its Destroying window could list gear the vendor pays more for, and the `D` badge could be missing. The badge now follows a moment after the loot.
+- Opening a loot window makes TSM load the data of the weapons and armor in it, so TSM knows them by the time they reach your bags.
 
 ## 0.7.0
 
